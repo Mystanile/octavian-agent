@@ -1,0 +1,18 @@
+{
+  "email": "you@example.com",
+  "names": ["Sam"],
+  "github": "your-name",
+  "applicant": "a first-year engineering student looking for a summer internship",
+  "can_work": "The applicant may work in Canada without a permit, is free from May to August, and will work anywhere that is legally possible.",
+  "letter_who": "an engineering student at Example University",
+  "letter_names": "Say what each project is, for a reader who never heard of it.",
+  "own_projects": ["Robot Diary"],
+  "wrong_names": ["Untitled App"],
+  "never_apply": ["Globex"],
+  "notes": ["Me/*.md", "Career/*.md", "Projects/*.md"],
+  "heard_often": "Octavian",
+  "paid_work": {"name": "Paid work", "from": "", "link": ""},
+  "tracker_sheet": "",
+  "brief_channel": "",
+  "repos": {}
+}

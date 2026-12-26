@@ -1,0 +1,11 @@
+# Octavian's own computer: a virtual Ubuntu desktop. No folder of this Mac is shared with it.
+vmType: vz
+images:
+- location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+  arch: aarch64
+cpus: 3
+memory: 4GiB
+disk: 25GiB
+mounts: []
+containerd: {system: false, user: false}
+ssh: {forwardAgent: false}

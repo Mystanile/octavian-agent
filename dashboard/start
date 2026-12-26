@@ -1,0 +1,7 @@
+#!/bin/sh
+# Starts the dashboard. ../setup-voice.sh puts the speech software in ~/.octavian. Without it, typing still works.
+cd "$(dirname "$0")" || exit 1
+export HF_HUB_OFFLINE=1
+python="$HOME/.octavian/venv/bin/python"
+[ -x "$python" ] || { echo "Run ../setup-voice.sh to give him a voice. Only typing works for now."; python="$(command -v python3)"; }
+exec "$python" server.py

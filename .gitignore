@@ -1,0 +1,24 @@
+# Private or personal: never in the repository
+.env*
+*.pem
+*.key
+.state*
+log.md
+promises.md*
+SOUL*.md
+HANDOFF.md
+PLAN.md
+setup-code.sh
+me.json
+soul-add.txt
+soul-code.txt
+*.wav
+*.png
+!app/icon.png
+# Left over from building
+__pycache__/
+dashboard/old/
+*.part
+*.bak
+.DS_Store
+graphify-out/
