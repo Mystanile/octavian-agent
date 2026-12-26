@@ -51,3 +51,7 @@ The tests are the `test_*` files in `dashboard/`. Run them from that folder:
 ~/.octavian/venv/bin/python test_server.py
 node test_side.mjs
 ```
+
+## License
+
+MIT, see `LICENSE`. The Three.js files in `dashboard/vendor` have their own MIT license.
