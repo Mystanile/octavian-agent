@@ -43,7 +43,7 @@ PEN = {'bad': ''}                                       # why Claude does not wr
 def write(prompt, timeout=240):
     """One answer from Claude, for cover letters only: Myst chose it, because it writes better. No tools, no settings, and no chat is kept."""
     with tempfile.TemporaryDirectory() as empty:
-        try: out = subprocess.run([str(Path.home() / '.local/bin/claude'), '-p', '--model', 'opus', '--tools', '', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--system-prompt', 'You write and check short texts exactly as asked. Answer with the text alone.'], input=prompt, capture_output=True, text=True, timeout=timeout, cwd=empty)
+        try: out = subprocess.run([str(Path.home() / '.local/bin/claude'), '-p', '--model', 'claude-sonnet-5-6', '--tools', '', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--system-prompt', 'You write and check short texts exactly as asked. Answer with the text alone.'], input=prompt, capture_output=True, text=True, timeout=timeout, cwd=empty)
         except (OSError, subprocess.TimeoutExpired) as e: PEN['bad'] = f'does not answer ({type(e).__name__})'; raise RuntimeError('Claude did not answer')
     if out.returncode or not out.stdout.strip(): PEN['bad'] = f"does not write his letters now: {' '.join((out.stdout or out.stderr).split())[:120]}"; raise RuntimeError('Claude did not answer')
     PEN['bad'] = ''
