@@ -28,6 +28,9 @@ for said_ in ('I would most like to work on presses.', 'I think that was the rig
 for said_ in ('I would like to find the right part.', 'It is hard to decide what is right.'): assert not apply.not_his_shape(good.replace('You keep presses', said_ + ' You keep presses')), said_
 other_ = good.replace('You keep presses running that were made before the war, and most repair shops turn those away. The people in this role find out why a machine stopped.', 'A crane waits for nobody. Its log has to be right.')
 assert 'older letter' in apply.same_again(good, [good]) and not apply.same_again(good, []) and 'machines that stop at' in apply.same_again(other_, [good]) and not apply.same_again(other_.replace('Machines that stop', 'Things that stop').replace('I also made', 'We made').replace('Your team keeps', 'You keep'), [good])
+# What any student says is no template (this stopped every letter on Dec 27)
+usual_ = [good.replace('You keep presses', f'{x_} You keep presses') for x_ in ('I would like to learn how it is done.', 'I want to do this work in the summer.')]
+assert not apply.same_again(other_.replace('A crane waits', 'I would like to learn how. I want to do this work. A crane waits').replace('Machines that stop', 'Things that stop').replace('I also made', 'We made').replace('Your team keeps', 'You keep'), usual_)
 for prompt_ in (apply.LETTER, apply.RECRUITER): assert not apply.STANCE.search(prompt_), 'the brief must not contain what he is tired of'
 for firm_, said_ in (('Royal Bank of Canada', 'RBC'), ('The Home Depot', 'Home Depot'), ('J.D. Irving, Limited', 'Irving')): assert not apply.not_his_shape(good.replace('this role.', f'this role at {said_}.'), firm_), firm_
 # Every note is held against the letter, but only with a real quote from it
@@ -63,7 +66,14 @@ apply.tell({'do': 'grade', 'id': 'b', 'score': 89}); assert apply.in_a_row(apply
 two = apply.load(); two['grades'] += [{**two['grades'][0], 'round': 1, 'score': 90}] * 4; apply.save(two)
 apply.tell({'do': 'grade', 'id': 'c', 'score': 90, 'note': ''}); end_ = apply.load(); assert end_['trained'] and not end_['jobs']['b']['letter'] and end_['jobs']['c']['letter'] and end_['jobs']['b']['state'] == 'ready' and end_['jobs']['h']['state'] == 'waiting' and not apply.practise(pen, None)
 
-# A letter that stays bad is not shown, and a page that cannot be read is not asked for again
+# A letter that stays bad is not shown and gets three chances in all, after the other jobs. A page that cannot be read is not asked for again
 apply.save({'on': False, 'looked': True, 'answers': {}, 'jobs': {'a': L_(), 'b': L_(state='ready', needs='')}})
-assert apply.practise(lambda p_: 'I am a beginner. ' * 30, lambda j_: 'x' if j_['id'] == 'a' else '') and apply.load()['jobs']['a']['no_posting'] and apply.practise(None, lambda j_: '') and not apply.practise(None, None)
+assert apply.practise(lambda p_: 'I am a beginner. ' * 30, lambda j_: 'x' if j_['id'] == 'a' else '') and apply.load()['jobs']['a']['misses'] == 1 and apply.practise(None, lambda j_: '') and apply.load()['jobs']['b']['no_posting']
+told_ = []
+for _ in range(2): assert apply.show()['letters']['left'] and apply.practise(lambda p_: told_.append(p_) or ('I am a beginner. ' * 30 if len(told_) % 2 else 'I am a novice, no experience. ' * 20), None)
+assert not apply.show()['letters']['left'] and not apply.practise(None, None) and told_[4].count('\n- ') > told_[2].count('\n- '), 'he hears every reason so far, and stops after three times'
+# So does a second version that fails
+apply.save({'on': False, 'looked': True, 'answers': {}, 'grades': [{'id': 'a', 'letter': good, 'round': 1, 'score': 60, 'note': ''}], 'taste': [], 'jobs': {'a': L_(letter='old', posting='x', graded=True, redo=True)}})
+for more_ in (True, True, False): assert apply.practise(lambda p_: 'I am a beginner. ' * 30, None) and bool(apply.load()['jobs']['a']['redo']) == more_
+assert not apply.practise(None, None)
 print('letters ok')

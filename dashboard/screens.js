@@ -339,7 +339,7 @@ export function startScreens(get, chat) {
     const draw = l => {
       const dots = box('dots', ...Array.from({ length: l.need }, (_, i) => el('i', '', i < l.row ? 'on' : ''))); dots.title = `${l.row} of ${l.need}`;
       const top = box('head', el('h2', 'Teach him to write letters'), dots, el('small', `${l.row} of ${l.need} in a row at ${l.pass} or higher`));
-      if (!l.show.length) return box('card', top, el('p', 'He is writing. The next letter shows up here by itself.', 'dim'));
+      if (!l.show.length) return box('card', top, el('p', l.left ? 'He is writing. The next letter shows up here by itself.' : 'No job is left to write a letter for. He goes on when he finds new jobs.', 'dim'));
       at %= l.show.length;
       const j = l.show[at], said = el('p', '', 'said'), out = el('output', 'Slide to score');
       const score = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, value: 50 }), note = field('textarea', 'What is wrong with it? He remembers it for every letter after this one.', { rows: 2 });
