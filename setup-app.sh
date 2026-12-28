@@ -34,6 +34,8 @@ P
 as="$(security find-identity -v -p codesigning | awk '/"Apple Development/ { print $2; exit }')"
 codesign --force --sign "${as:--}" "$work/Octavian.app" 2>/dev/null || codesign --force --sign - "$work/Octavian.app"
 running=; if pkill -x -U "$(id -u)" Octavian; then running=1; sleep 1; fi      # the old app would go on with the old bar
+who() { codesign -d -r- "$1" 2>/dev/null | sed 's/^# //'; }      # macOS ties a permission to this. With another signature the old switch still shows "on", but it no longer counts
+if [ -d "$app" ] && [ "$(who "$app")" != "$(who "$work/Octavian.app")" ]; then for p in ScreenCapture Microphone; do tccutil reset $p ai.octavian.app >/dev/null 2>&1 || true; done; echo "Please allow the screen and the microphone once more."; fi
 rm -rf "$app"; mv "$work/Octavian.app" "$app"
 touch "$app"; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"      # so macOS notices a new icon
 

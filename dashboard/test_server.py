@@ -181,6 +181,7 @@ assert today.parse(['- Thu Dec 31 10:00-11:30 | Lab | part 2 @ Room 3 @ Bahen [U
     {'day': '2027-01-01', 'from': '', 'to': '', 'title': 'New Year', 'place': '', 'calendar': 'Home'},
     {'day': '2026-12-31', 'from': '', 'to': '', 'title': 'Trip', 'place': '', 'calendar': 'Home'}]
 # Models, jobs, questions and memory
+assert [server.model_name(m) for m in ('claude-opus-5-6', 'gpt-5.6-luna', 'qwen4-35b-a3b')] == ['Claude Opus 5.6', 'GPT 5.6 Luna', 'qwen4 35b a3b'] and sorted(['claude-opus-4-8', 'gemini-helium', 'claude-opus-5-6'], key=server.newest, reverse=True)[:2] == ['gemini-helium', 'claude-opus-5-6']
 listed = {'providers': [{'slug': 'codex', 'name': 'ChatGPT', 'authenticated': True, 'models': ['gpt-6-luna', 'gpt-6-tts']}, {'slug': 'off', 'name': 'Off', 'authenticated': False, 'models': ['x']}], 'provider': 'codex', 'model': 'gpt-6-luna'}
 true_ask, answered = server.ask, {'status': 'completed', 'output': 'Ready.'}
 server.ask = lambda method, path, *a: listed if path.startswith('/api/model/options') else {} if method == 'DELETE' else dict(answered) if method == 'GET' and path.startswith('/v1/runs/') else true_ask(method, path, *a)

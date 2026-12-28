@@ -120,7 +120,10 @@ def chosen_model():
     return more
 
 
-def model_name(id): return re.sub(r'\bGpt\b', 'GPT', ' '.join(w if re.search(r'\d[a-z]|[a-z]\d', w) else w.capitalize() for w in id.split('/')[-1].split('-')))
+def model_name(id): return re.sub(r'(?<= \d) (?=\d\b)', '.', re.sub(r'\bGpt\b', 'GPT', ' '.join(w if re.search(r'\d[a-z]|[a-z]\d', w) else w.capitalize() for w in id.split('/')[-1].split('-'))))
+
+
+def newest(id): return [int(n) for n in re.findall(r'\d+', id)[:2]] or [99]        # Hermes puts new ones last. A name without a number, such as gemini-helium, goes first
 
 
 _models = {'at': 0}
@@ -129,7 +132,8 @@ def api_models(_):
         d, groups = ask('GET', '/api/model/options?include_unconfigured=false', None, 60), []
         for p in d['providers']:
             ids = [m if isinstance(m, str) else m.get('id') for m in p.get('models') or []] if p.get('authenticated') else []
-            ids = [i for i in ids if i and '/' not in i and not re.search(r'tts|image|banana|omni|transcribe|embed|lite', i)][:8]
+            ids = [i for i in ids if i and '/' not in i and not re.search(r'tts|image|banana|omni|transcribe|embed|lite|\d{8}', i)]
+            ids.sort(key=newest, reverse=True)
             if ids: groups.append({'name': p['name'], 'models': [{'provider': p['slug'], 'model': i, 'name': model_name(i)} for i in ids]})
         _models.update(at=time.time(), groups=groups, usual={'provider': d['provider'], 'model': d['model']})
     state = load()
