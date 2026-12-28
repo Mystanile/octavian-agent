@@ -1,91 +1,25 @@
-"""Draws icon.svg: Octavian flat, as he looks now. A dark orb with gold light and eight tentacles that sweep round him like rings."""
-import math
+"""Draws the app icon and his picture with his real body (dashboard/orb.js). Run: ~/.octavian/venv/bin/python app/icon.py
+icon.png is for large sizes. icon-small.png has fewer and thicker threads, for the sizes where fine ones turn into fog."""
 from pathlib import Path
+from playwright.sync_api import sync_playwright
 
-C, R, TILT, FLAT = 512, 226, math.radians(16), 0.40
-GOLD, PALE, SILVER, WHITE, DARK = '#DD9F33', '#FFE9AE', '#9FA6B4', '#EEF1F6', '#0B0A0D'
-
-
-def place(angle, r):
-    x, y = r * math.cos(angle), r * math.sin(angle) * FLAT
-    return C + x * math.cos(TILT) - y * math.sin(TILT), C + x * math.sin(TILT) + y * math.cos(TILT)
-
-
-def tentacle(n, steps=150):
-    """Pieces of one tentacle, as (is it in front, outline). It leaves the orb, bends into the ring and tapers to a point."""
-    start, turn = math.radians(45 * n + 20), math.radians(150)
-    path = []
-    for i in range(steps + 1):
-        t = i / steps
-        path.append((start + turn * t, R * (0.90 + 0.84 * (1 - (1 - t) ** 2.1)), 20 * (1 - t) ** 0.75 + 0.6))
-    pieces, now = [], []
-    for i, (a, r, w) in enumerate(path):
-        x, y = place(a, r)
-        x2, y2 = place(*path[min(i + 1, steps)][:2]); x1, y1 = place(*path[max(i - 1, 0)][:2])
-        d = math.hypot(x2 - x1, y2 - y1)
-        nx, ny = -(y2 - y1) / d, (x2 - x1) / d
-        front = math.sin(a) > 0
-        if now and front != now[0]: pieces.append(now); now = [front, now[1][-3:]]
-        if not now: now = [front, []]
-        now[1].append((x + nx * w, y + ny * w, x - nx * w, y - ny * w))
-    return [(f, pts) for f, pts in pieces + [now] if len(pts) > 1]
+HERE = Path(__file__).resolve().parent; DASH, HOME = HERE.parent / 'dashboard', 'http://octavian.test/'
+# The shape and the margins of a Mac icon: 824 of 1024, with a soft shadow. The picture for chats is a full square.
+# Seen from above, so that all eight arms make one swirl.
+PAGE = '''<!doctype html><style>body { margin: 0; background: none; } #tile { position: absolute; inset: %(edge)s; border-radius: %(round)s; overflow: hidden; background: radial-gradient(circle at 50%% 46%%, #3a2410, #17100a 46%%, #08070a 78%%); }
+#tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 3px 2px #ffe9c44d, inset 0 0 0 2px #ffe9c41f, inset 0 -40px 80px #0006; } .cast { position: absolute; inset: 0; filter: drop-shadow(0 12px 16px #0008); } canvas { position: absolute; inset: 0; width: 100%%; height: 100%%; }</style>
+<div class="%(cast)s"><div id="tile"><canvas></canvas></div></div><script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="module">import { createOrb } from './orb.js'; const o = createOrb(document.querySelector('canvas'), { alpha: true, thin: %(thin)s }); const calm = new Float32Array(8); o.place(0, 0, %(near)s, true);
+for (let i = 0; i < %(steps)s; i++) { o.pose.arms.forEach(a => a.at.splice(0, 5, 0, -.28, .1, 0, 1.15)); o.pose.body.at[0] = 1.2; o.frame(1 / 30, .25, calm); } document.title = 'ready';</script>'''
 
 
-def shape(pts, color, k=1.0, more=0):
-    """The outline of a piece, k times as wide and `more` wider on each side."""
-    left, right = [], []
-    for x1, y1, x2, y2 in pts:
-        mx, my, d = (x1 + x2) / 2, (y1 + y2) / 2, math.hypot(x1 - x2, y1 - y2) or 1
-        g = k + 2 * more / d
-        left.append((mx + (x1 - x2) / 2 * g, my + (y1 - y2) / 2 * g)); right.append((mx - (x1 - x2) / 2 * g, my - (y1 - y2) / 2 * g))
-    return f'<path d="M{"L".join(f"{x:.1f} {y:.1f}" for x, y in left + right[::-1])}Z" fill="{color}"/>'
+def draw(page, out, thin='false', near=2, steps=60, tile=True):
+    page.unroute_all(); html = PAGE % {'edge': '100px' if tile else '0', 'round': '186px' if tile else '0', 'cast': 'cast' if tile else '', 'thin': thin, 'near': near, 'steps': steps}
+    page.route('**/*', lambda r: r.fulfill(body=html, content_type='text/html') if r.request.url == HOME else r.fulfill(body=(DASH / r.request.url.replace(HOME, '')).read_bytes(), content_type='text/javascript'))
+    page.goto(HOME); page.wait_for_function('document.title === "ready"'); page.wait_for_timeout(200); page.screenshot(path=str(out), omit_background=True)
 
 
-back, front = [], []
-for n in range(8):
-    main, light = (GOLD, PALE) if n % 2 == 0 else (SILVER, WHITE)
-    for i, (is_front, pts) in enumerate(tentacle(n)):
-        art = shape(pts, DARK, 1, 7) + shape(pts, main) + shape(pts, light, 0.30)
-        if i == 0:                                     # the joint: a dark socket with a gold rim
-            x, y = (pts[0][0] + pts[0][2]) / 2, (pts[0][1] + pts[0][3]) / 2
-            art = f'<circle cx="{x:.1f}" cy="{y:.1f}" r="33" fill="{DARK}" stroke="{GOLD}" stroke-width="6"/>' + shape(pts, DARK, 1, 7) + f'<circle cx="{x:.1f}" cy="{y:.1f}" r="20" fill="{main}"/>' + shape(pts, main) + shape(pts, light, 0.30)
-        (front if is_front else back).append((max(p[1] for p in pts), art))
-layer = lambda parts: ''.join(art for _, art in sorted(parts))
-
-
-def vein(points, width, color):
-    """A smooth line through the points that swells and thins, like light moving under glass."""
-    P = [points[0]] + points + [points[-1]]
-    line = []
-    for i in range(1, len(P) - 2):
-        for j in range(24):
-            t = j / 24
-            line.append(tuple(0.5 * (2 * P[i][k] + (P[i + 1][k] - P[i - 1][k]) * t + (2 * P[i - 1][k] - 5 * P[i][k] + 4 * P[i + 1][k] - P[i + 2][k]) * t * t
-                                     + (3 * P[i][k] - P[i - 1][k] - 3 * P[i + 1][k] + P[i + 2][k]) * t ** 3) for k in (0, 1)))
-    out, n = [], len(line) - 1
-    for i in range(n):
-        (x, y), (u, v) = line[i], line[i + 1]
-        d, w = math.hypot(u - x, v - y) or 1, width * math.sin(math.pi * i / n) ** 0.6 * (0.72 + 0.28 * math.sin(9 * i / n + width)) + 0.5
-        out.append((x - (v - y) / d * w, y + (u - x) / d * w, x + (v - y) / d * w, y - (u - x) / d * w))
-    return shape(out, color)
-
-
-VEINS = [([(300, 455), (352, 408), (420, 420), (470, 366), (540, 372), (584, 326), (650, 330)], 15),
-         ([(470, 366), (452, 330), (488, 300), (540, 296)], 9),
-         ([(352, 408), (356, 366), (398, 336)], 7),
-         ([(420, 420), (452, 470), (520, 456), (566, 500), (640, 478), (690, 510), (745, 500)], 14),
-         ([(540, 372), (580, 408), (640, 400), (676, 432), (735, 420)], 11),
-         ([(566, 500), (560, 540), (590, 575)], 7),
-         ([(400, 700), (450, 684), (500, 712), (560, 700), (620, 716)], 10)]
-veins = ''.join(vein(p, w, GOLD) for p, w in VEINS) + ''.join(vein(p, w * 0.38, PALE) for p, w in VEINS)
-
-svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-<defs><clipPath id="orb"><circle cx="{C}" cy="{C}" r="{R}"/></clipPath></defs>
-<rect x="100" y="100" width="824" height="824" rx="186" fill="#17131B"/>
-<g>{layer(back)}</g>
-<circle cx="{C}" cy="{C}" r="{R + 9}" fill="{DARK}"/><circle cx="{C}" cy="{C}" r="{R}" fill="#0E0C10"/>
-<g clip-path="url(#orb)">{veins}</g>
-<circle cx="{C}" cy="{C}" r="{R - 3}" fill="none" stroke="{GOLD}" stroke-width="6"/>
-<g>{layer(front)}</g>
-</svg>'''
-Path(__file__).with_name('icon.svg').write_text(svg)
+if __name__ == '__main__':
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel='chrome', args=['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']); page = b.new_page(viewport={'width': 1024, 'height': 1024})
+        draw(page, HERE / 'icon.png'); draw(page, HERE / 'icon-small.png', thin='true', near=2.1); draw(page, HERE.parent / 'octavian-avatar.png', tile=False, near=1.7); b.close()

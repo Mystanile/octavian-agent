@@ -15,6 +15,7 @@ soul-code.txt
 *.wav
 *.png
 !app/icon.png
+!app/icon-small.png
 # Left over from building
 __pycache__/
 dashboard/old/
@@ -22,3 +23,4 @@ dashboard/old/
 *.bak
 .DS_Store
 graphify-out/
+.mstack/

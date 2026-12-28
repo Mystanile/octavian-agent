@@ -240,65 +240,6 @@ export function startSide(get, chat, seen = () => {}) {
       adder('Add a statement from your bank as CSV. It stays on this Mac, unless you ask him about your money.')], [m, mails, isoDay(now)]);
   }
 
-  function apply(a) {
-    const tell = (body, said, fields) => async () => {
-      const empty = Object.values(fields ?? {}).find(f => !f.value.trim());
-      if (empty) { said.textContent = 'Fill in every answer. This is the first empty one.'; empty.focus(); empty.scrollIntoView({ block: 'center' }); return; }
-      try { const r = await get('apply', body()); if (r.error || r.say) said.textContent = r.error ?? r.say; else { document.activeElement?.blur(); shown.apply = ''; refresh(); } } catch (e) { said.textContent = e.message; }
-    };
-    const ask = (list, send, name, some) => {      // questions with a box or a list, and one button. some: the empty ones may wait
-      const box = el('div'), said = el('p'), fields = {};
-      for (const { q, key = q, a = '', options = [], for: who } of list) {
-        const label = el('label', q, 'q'), f = document.createElement(options.length ? 'select' : 'input');
-        if (options.length) f.append(new Option('Choose', ''), ...options.map(o => new Option(o, o)));
-        f.value = a; f.oninput = () => { f.dataset.typed = 1; }; fields[key] = f; label.append(f); if (who) label.append(el('small', `For ${who.join(', ')}`)); box.append(label);
-      }
-      const acts = el('div', '', 'acts');
-      acts.append(button(name, tell(() => send(Object.fromEntries(Object.entries(fields).map(([q, f]) => [q, f.value]).filter(([, v]) => !some || v.trim()))), said, some ? undefined : fields)));
-      box.append(acts, said);
-      return box;
-    };
-    const paper = (name, label) => {
-      const box = el('div', label, 'q'), f = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf' }), said = el('small');
-      f.onchange = async () => { try { await get.file(`apply/${name}`, f.files[0]); shown.apply = ''; refresh(); } catch (e) { said.textContent = e.message; } }; const acts = el('div', '', 'acts'); acts.append(button('Choose the PDF', () => f.click())); box.append(f, acts, said); return box;
-    };
-    const wait = j => {
-      const d = row(`${j.company}, ${j.role}`, [j.due && `Due ${dayName(j.due, new Date()).replace(/^(To|Yes)/, w => w.toLowerCase())}`, j.needs === 'look' && j.why].filter(Boolean).join('. ')), acts = el('div', '', 'acts'), said = el('small');
-      if (j.needs === 'transcript') d.append(paper('transcript', 'Transcript, as a PDF'));
-      else if (!['answers', 'letter'].includes(j.needs)) acts.append(button('Show me', tell(() => ({ do: 'show', id: j.id }), said)), button('Done, go on', tell(() => ({ do: 'go', id: j.id }), said)));
-      acts.append(button('Drop it', tell(() => ({ do: 'drop', id: j.id }), said)));
-      const box = el('div', '', 'item'); box.append(d, acts, said);
-      return box;
-    };
-    const folded = (name, parts) => { const d = el('details'); d.append(el('summary', name), ...parts); return d; };
-    const over = (name, list, act, label) => { const d = el('details'); d.append(el('summary', `${list.length} ${name}`), ...list.map(j => { const p = row(`${j.company}, ${j.role}`, j.why), acts = el('div', '', 'acts'), said = el('small'); if (j.gave?.length) p.append(folded('What he answered', j.gave.map(([q, g]) => row(q, g)))); if (act) acts.append(button(label, tell(() => ({ do: act, id: j.id }), said))); acts.append(Object.assign(el('a', 'Open'), { href: j.link, target: '_blank', rel: 'noopener noreferrer' })); p.append(acts, said); return p; })); return d; };
-    const todo = () => {                         // what only you can do: the quick things first, each thing once
-      const of = (...n) => a.waiting.filter(j => n.includes(j.needs)), letters = of('letter'), full = of('human').filter(j => /filled in/i.test(j.why)), rest = of('human').filter(j => !full.includes(j));
-      const part = (name, why, list) => list.length ? [el('h3', name), ...why ? [el('p', why)] : [], ...list] : [];
-      const stuck = of('look'), asks = of('answers');
-      const answer = r => row([r.company, r.role].filter(Boolean).join(', '), `${r.says}, ${dayName(r.at.slice(0, 10), new Date()).replace(/^(To|Yes)/, w => w.toLowerCase())}. ${r.what}`), hot = a.replies.filter(r => ['interview', 'test', 'offer'].includes(r.kind)), cold = a.replies.filter(r => !hot.includes(r));
-      return [
-        ...part('They want to talk to you', '', hot.map(answer)),
-        ...cold.length ? [folded(`${cold.length} ${hot.length ? 'other ' : ''}${cold.length === 1 ? 'reply' : 'replies'}`, cold.map(answer))] : [],
-        ...a.read_only ? part('Let him write in your tracker', `In the sheet press Share and make ${a.read_only} an Editor. He changes only the status of applications that he sent.`, [el('span')]) : [],
-        ...part('Answer these once', 'He uses your answers from now on. Skip any that you do not know yet.', a.questions.length ? [ask(a.questions, answers => ({ do: 'answer', answers }), 'Save what I filled in', true), ...asks.length ? [folded(`The ${asks.length} jobs behind these`, asks.map(wait))] : []] : []),
-        ...part('Only the "are you human" check is left', 'The form is filled in. Do the check, then press Done and he sends it.', full.map(wait)),
-        ...part('Sign in once', 'In his Chrome window. After that he stays logged in.', [...of('login'), ...of('transcript')].map(wait)),
-        ...part('A human check before he can start', 'Do it in his Chrome window, then press Done.', rest.map(wait)),
-        ...letters.length ? [folded(`${letters.length} wait until his letters are good enough`, letters.map(wait))] : [],
-        ...stuck.length ? [folded(`${stuck.length} where he is stuck`, stuck.map(wait))] : []];
-    };
-    if (shown.apply && $('apply').querySelector('[data-typed]')) return;      // you started answering: leave it alone until you save
-    const { waiting: w, working: now, sent } = a;
-    fill('apply', !a.known ? 'needs your answers once' : w.length ? `${w.length} ${w.length === 1 ? 'needs' : 'need'} you` : now[0] ? `working on ${now[0].company}` : a.on ? `${sent.length} sent` : 'paused', () => {
-      const said = el('small');
-      if (!a.known) return [row('Answer these once, and he does the rest.', 'He uses them word for word, so make sure they are true. Never put a password here.'), ask(a.basics, answers => ({ do: 'basics', answers }), 'Save and start')];
-      const acts = el('div', '', 'acts');
-      acts.append(button(a.on ? 'Pause' : 'Start', tell(() => ({ do: a.on ? 'pause' : 'start' }), said)));
-      return [...a.resume_problem ? [row('He sends nothing with this resume.', `${a.resume_problem}. Choose a better one below.`, 'on')] : [], acts, said, ...now.map(j => row(`${j.company}, ${j.role}`, 'He is on this one now')), ...todo(), row(`${a.ready} still to do`), folded('What he sends', [paper('resume', a.resume ? 'Resume: he has one. Choose a PDF to replace it' : 'Resume, as a PDF'), paper('transcript', a.transcript ? 'Transcript: he has one. Choose a PDF to replace it' : 'Transcript, as a PDF')]), ...[['sent', sent], ['did not work', a.failed, 'back', 'Try again'], ['left out', a.dropped, 'back', 'Bring back']].filter(([, l]) => l.length).map(([n, l, x, y]) => over(n, l, x, y))];
-    }, [a], w.length > 0);
-  }
-
   async function refresh() {
     if (busy || (document.hidden && !window.webkit?.messageHandlers?.tell)) return;      // the app keeps looking, so it can tell you
     busy = true;
@@ -307,7 +248,7 @@ export function startSide(get, chat, seen = () => {}) {
       today(d.calendar, now); promises(d.promises); waiting(d.waiting, d.asking, d.questions ?? []); jobs(d.jobs ?? []); memory(d.memory ?? []); recent(d, now);
       if (d.suite) {
         const { mail: m, projects: p, school: s, career: c, money: b } = d.suite, about = area => m.items.filter(i => i.area === area && !(i.by && i.by < isoDay(now)));
-        if (d.suite.apply) { apply(d.suite.apply); if (d.suite.apply.known && c) c.todo = c.todo.filter(t => !t.yours); }
+        if (d.suite.apply?.known && c) c.todo = c.todo.filter(t => !t.yours);
         projects(p, now); school(s, about('school'), now); career(c, about('career'), now); money(b, about('money'), now);
       }
       seen(d);

@@ -44,6 +44,11 @@ assert call('POST', '/api/say', say, Origin='https://evil.example')[0] == 403
 assert call('POST', '/api/say', say, Origin='null')[0] == 403
 assert call('GET', '/', Host=f'evil.example:{port}')[0] == 403
 for bad in ('/server.py', '/.state.json', '/../SOUL.md', '/%2e%2e/SOUL.md', '/old/main.js', '/vendor/../server.py'): assert call('GET', bad)[0] == 404, bad
+# his hands on your screen: only your own page may start them, answer for you, or send a picture
+for path in ('/api/control', '/api/control/after', '/api/eyes'):
+    assert call('POST', path, {'do': 'answer', 'yes': True}, token='')[0] == 401 and call('POST', path, {'do': 'answer', 'yes': True}, Origin='https://evil.example')[0] == 403, path
+assert call('POST', '/api/eyes', {'not': 'a picture'})[0] == 400 and call('POST', '/api/control', {'do': 'answer', 'id': 'made up', 'yes': True})[0] == 409
+status, page, _ = call('GET', '/bar'); assert status == 200 and server.TOKEN in page and '{{' not in page
 assert not seen, 'nothing refused may reach Hermes'
 
 status, text, _ = call('POST', '/api/say', say, Origin=f'http://127.0.0.1:{port}')

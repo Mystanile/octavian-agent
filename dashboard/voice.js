@@ -45,7 +45,7 @@ export function isEcho(heard, saying) {
 
 const picked = () => { try { return JSON.parse(localStorage.getItem('mic')); } catch { return null; } };
 
-export function createVoice({ api, orb, mood, tone, setSource, onWords, onState, onProblem }) {
+export function createVoice({ api, orb, mood, tone, setSource, onWords, onState, onProblem, onSaying = () => {} }) {
   let waiting = false, near = [], checking = false, mic = null, opening = null, recording = false, barged = false, take = [], recent = [];
   const talk = new Talk(), echo = new Echo();
 
@@ -81,8 +81,9 @@ export function createVoice({ api, orb, mood, tone, setSource, onWords, onState,
       current.buffer = buffer;
       current.connect(out.destination); current.connect(ear);
       setSource(current); mood(tone(saying));
-      const start = out.currentTime, cues = gestures(sentence).map(g => ({ at: start + g.at * buffer.duration, name: g.name }));
-      const watch = setInterval(() => { while (cues.length && out.currentTime >= cues[0].at) orb.say(cues.shift().name); }, 40);
+      const start = out.currentTime, cues = gestures(sentence).map(g => ({ ...g, at: start + g.at * buffer.duration - .16 }));      // a hand starts just before the word, as a person's does
+      onSaying(sentence, buffer.duration);
+      const watch = setInterval(() => { while (cues.length && out.currentTime >= cues[0].at) { const g = cues.shift(); orb.say(g.name, g.hold, g.n); } }, 40);
       await new Promise(done => { current.onended = done; current.start(); });
       clearInterval(watch);
       if (mine !== turn) return;
@@ -95,6 +96,7 @@ export function createVoice({ api, orb, mood, tone, setSource, onWords, onState,
   function end() { closeMic(); saying = ''; const done = whenDone; whenDone = null; done?.(); }
   // The reply is complete: call back when the last word has been spoken.
   function finish(done) { closed = true; whenDone = done; if (!playing) end(); }
+  let asked = 0;
   function hush() {                              // stop talking now and forget the rest
     turn++; queue = []; playing = false; closed = true; whenDone = null; saying = '';
     if (current) { current.onended = null; try { current.stop(); } catch { /* had not started */ } current = null; }
@@ -199,7 +201,7 @@ export function createVoice({ api, orb, mood, tone, setSource, onWords, onState,
   async function stop() {
     start.want = null;
     if (!recording) return onState('off');
-    const sound = take, enough = talk.heard > 0.15 || barged, over = barged, said = saying;
+    const mine = asked, sound = take, enough = talk.heard > 0.15 || barged, over = barged, said = saying;
     recording = false; barged = false; take = [];
     setSource(null);
     const resume = () => { if (current) { setSource(current); mood(tone(saying)); out.resume(); } else closeMic(); };
@@ -207,6 +209,7 @@ export function createVoice({ api, orb, mood, tone, setSource, onWords, onState,
     onState('reading'); mood('thinking');
     try {
       const { text } = await (await api('hear', whole(sound))).json();
+      if (mine !== asked) { onState('off'); mood('idle'); return; }      // you pressed Stop while he was still reading what you said
       onState('off');
       if (!text || (over && isEcho(text, said))) { if (over) echo.wrong(); if (!current) mood('idle'); resume(); return over || onProblem('I did not catch that.'); }
       hush();
@@ -220,7 +223,10 @@ export function createVoice({ api, orb, mood, tone, setSource, onWords, onState,
     async mics() { const had = mic; await openMic(); const all = await inputs(); if (!had) closeMic(); return all.map(d => ({ id: d.deviceId, label: d.label })); },
     async changed() { if (recording || !mic) return; const again = waiting; waiting = false; closeMic(); waiting = again; if (again) await openMic(); },
     async wait(on) { waiting = on; near = []; if (on) await openMic(); else if (!current) closeMic(); },
-    hush() { hush(); closeMic(); },
+    hush() {                                        // Stop: also forget what you are saying now
+      asked++; start.want = null; if (recording) { recording = false; barged = false; take = []; setSource(null); onState('off'); }
+      hush(); closeMic();
+    },
     get listening() { return !!recording; },
     get talking() { return !closed || playing; },
     async sample(id) {                              // hear a voice before choosing it

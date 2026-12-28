@@ -1,21 +1,21 @@
 // The conversation: what you both said, what he is doing now, yes or no questions, and stop.
-import { callsOut, doing, sentences, speakable, wantsLook } from './words.js';
+import { callsOut, doing, sentences, speakable, wantsHands, wantsLook } from './words.js';
 import { createVoice } from './voice.js';
-import { callHim } from './size.js';
+import { talking } from './stage.js';
 
 const $ = id => document.getElementById(id);
 let TOKEN = document.querySelector('meta[name=token]').content;
 const DONE = ['completed', 'failed', 'cancelled', 'interrupted', 'lost'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function api(path, body, again) {
+export async function api(path, body, again) {
   let r;
   try { r = await fetch(`/api/${path}`, { method: body ? 'POST' : 'GET', headers: { 'X-Token': TOKEN }, body: body && (ArrayBuffer.isView(body) ? body : JSON.stringify(body)) }); }
   catch { throw Object.assign(new Error('The dashboard server is not running.'), { status: 0 }); }
   if (r.ok) return r;
   if (r.status === 401 && !again) {           // the server restarted: get the new token and do it after all
     const page = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html').querySelector('meta[name=token]')?.content;
-    if (page && page !== TOKEN) { TOKEN = page; get.old = true; return api(path, body, true); }
+    if (page && page !== TOKEN) { TOKEN = document.querySelector('meta[name=token]').content = page; get.old = true; return api(path, body, true); }
   }
   throw Object.assign(new Error((await r.json().catch(() => ({}))).error ?? 'Something went wrong.'), { status: r.status });
 }
@@ -31,6 +31,32 @@ export function startChat(orb, setSource) {
   new ResizeObserver(() => { tall = log.clientHeight; if (end && tall) log.scrollTop = log.scrollHeight; }).observe(log);
   let run = null, words = null, resting, aloud = false, unsaid = '', muted = false, late = [], done = () => {};      // run: the reply in progress. words: the paragraph he is writing.
 
+  const ASK = box.placeholder, UNSAID = globalThis.Highlight && CSS.highlights;
+  // The words he has not said yet are dim, and they light up as he gets to them.
+  let from = 0, saying = 0;
+  function unsaidPart(sentence, seconds) {
+    const p = words ?? [...log.querySelectorAll('.him')].at(-1); if (!UNSAID || !p) return;
+    clearInterval(saying); box.placeholder = 'Just talk to interrupt';
+    const all = document.createTreeWalker(p, NodeFilter.SHOW_TEXT), nodes = []; while (all.nextNode()) if (!all.currentNode.parentElement.closest('.copy')) nodes.push(all.currentNode);
+    const text = nodes.map(n => n.data).join(''), start = text.indexOf(sentence.slice(0, 12), from), at = start < 0 ? from : start, began = performance.now();
+    if (at < from || !text) return; from = at;
+    const show = () => {
+      const part = Math.min(1, (performance.now() - began) / 1000 / seconds); let cut = Math.round(at + sentence.length * part); while (cut < text.length && /\S/.test(text[cut])) cut++;
+      let n = 0; const node = nodes.find(x => (n += x.data.length) > cut);
+      if (!node?.isConnected) UNSAID.delete('unsaid'); else { const range = new Range(); range.setStart(node, cut - (n - node.data.length)); range.setEndAfter(p.lastChild); UNSAID.set('unsaid', new Highlight(range)); }
+      if (part === 1) { from = Math.min(text.length, at + sentence.length); clearInterval(saying); }
+    };
+    saying = setInterval(show, 60); show();
+  }
+  const allSaid = () => { clearInterval(saying); UNSAID?.delete('unsaid'); from = 0; if (!voice.listening) box.placeholder = ASK; };
+  // How large his newest words are: a line or two fill the window, a long answer reads like a page.
+  function fit() {
+    const p = words ?? [...log.querySelectorAll('.him')].at(-1), n = p?.textContent.length ?? 0, list = /\n\s*([-•*\d]|$)/m.test(p?.textContent ?? '');
+    for (const old of log.querySelectorAll('[data-size]')) if (old !== p) delete old.dataset.size;
+    if (p) p.dataset.size = n < 150 && !list ? 'l' : n < 380 && !list ? 'm' : 's';
+    document.body.classList.toggle('long', p?.dataset.size === 's' || !!p?.matches('.him[data-size=m]') && log.scrollHeight > innerHeight * .5);
+  }
+
   const mood = name => { clearTimeout(resting); orb.setState(name); };
   const rest = () => { resting = setTimeout(() => orb.setState(box.value ? 'listening' : 'idle'), 2500); };
 
@@ -40,10 +66,11 @@ export function startChat(orb, setSource) {
     onWords: text => say(text, true),
     onProblem: text => { note.textContent = text; },
     onState: s => {
-      $('talk').textContent = { listening: 'Listening', opening: 'Opening', reading: 'One moment' }[s] ?? 'Talk';
       $('talk').setAttribute('aria-pressed', s === 'listening');
-      if (s === 'listening') note.textContent = '';
+      box.placeholder = { listening: 'Listening. Go on.', opening: 'Opening the microphone', reading: 'One moment' }[s] ?? (voice?.talking ? 'Just talk to interrupt' : ASK);
+      if (s === 'listening') { note.textContent = ''; talking(true); }
     },
+    onSaying: unsaidPart,
   });
   // Read a spoken reply out loud, sentence by sentence, as it arrives.
   function utter(text, last) {
@@ -77,7 +104,7 @@ export function startChat(orb, setSource) {
     const p = document.createElement('p');
     p.className = kind; p.textContent = text;      // always as text, never as HTML
     log.append(p);
-    if (kind === 'you') end = true;                // you asked, so you want to see what comes, also when he was hidden
+    if (kind === 'you') { end = true; for (const old of log.querySelectorAll('[data-size]')) delete old.dataset.size; }                // you asked, so you want to see what comes, also when he was hidden
     if (atEnd || kind === 'you') log.scrollTop = log.scrollHeight;
     return p;
   }
@@ -95,7 +122,7 @@ export function startChat(orb, setSource) {
   function write(text) {
     if (!words) { text = text.trimStart(); if (!text) return; words = add('him', ''); }
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    words.append(text);
+    words.append(text); fit();
     if (atEnd) log.scrollTop = log.scrollHeight;
   }
   function addStep(tool, preview, id) {
@@ -119,7 +146,7 @@ export function startChat(orb, setSource) {
 
   function question(p) {
     $('ask').hidden = false;
-    $('what').textContent = `He wants to run this and needs your yes${p.description ? ` (${p.description})` : ''}:`;
+    talking(true); $('what').textContent = `He wants to run this and needs your yes${p.description ? ` (${p.description})` : ''}:`;
     $('command').textContent = p.command ?? '';
     const answer = choice => async () => {
       $('ask').hidden = true;
@@ -131,10 +158,10 @@ export function startChat(orb, setSource) {
     if (aloud) voice.say('I need your permission for something. It is on the screen.');
   }
 
+  const stopper = on => { send.classList.toggle('stop', on); send.setAttribute('aria-label', on ? 'Stop' : 'Send'); send.title = send.getAttribute('aria-label'); };
   function busy(id) {
     run = id;
-    send.textContent = id ? 'Stop' : 'Send';
-    send.classList.toggle('stop', !!id);
+    stopper(!!id);
     if (!id) { $('ask').hidden = true; for (const d of log.querySelectorAll('.now')) d.classList.remove('now'); }
   }
 
@@ -146,7 +173,7 @@ export function startChat(orb, setSource) {
     note.textContent = { cancelled: 'Stopped.', interrupted: 'Hermes restarted, so that reply was cut off. Send it again.',
       lost: 'Hermes restarted, so that reply was cut off. Send it again.', failed: 'He could not finish that. Try again.' }[status] ?? '';
     busy(null);
-    if (aloud && status === 'completed') voice.finish(rest); else { voice.hush(); rest(); }
+    if (aloud && status === 'completed') voice.finish(() => { allSaid(); rest(); }); else { voice.hush(); allSaid(); rest(); }
     aloud = false;
     done(status === 'completed' ? text : '');
   }
@@ -192,17 +219,21 @@ export function startChat(orb, setSource) {
   }
 
   async function stop() {
-    voice.hush(); aloud = false;
+    voice.hush(); allSaid(); aloud = false;
     if (!run) { rest(); return; }
     try { await get(`stop/${run}`, {}); }
     catch (e) { note.textContent = e.message; }
   }
+
+  // The floating bar of the Mac app. In a browser there is none, so he answers in words.
+  const hands = text => { const app = window.webkit?.messageHandlers?.tell; app?.postMessage({ screen: text }); return !!app; };
 
   async function say(heard, spoken = false) {
     let text = (heard ?? box.value).trim() || (picture || files.length ? 'Look at this.' : '');
     if (!text || say.sending) return;
     say.sending = true;
     try {
+      if (!picture && !files.length && wantsHands(text) && hands(text)) { if (!heard) box.value = ''; note.textContent = 'He works on your screen now. The bar at the top shows each step.'; return; }
       if (eyes && !picture && wantsLook(text) && !await look()) { if (heard) box.value = heard; return; }
       if (run || voice.talking) await stop();     // talking over him stops him
       if (files.length) text += `\n\nFrom me:\n${files.map(f => f.path).join('\n')}`;
@@ -211,7 +242,7 @@ export function startChat(orb, setSource) {
       if (!heard) box.value = '';
       note.textContent = '';
       add('you', text + (picture ? ' (with your screen)' : ''));
-      unsee(); files = []; showFiles(); document.body.classList.add('talked'); callHim();      // you asked, so you want to see the answer
+      unsee(); files = []; showFiles(); talking(true);      // you asked, so you want to see the answer
       follow(id, spoken);
     } catch (e) { note.textContent = e.message; if (heard) box.value = heard; if (e.status === 401) location.reload(); }   // your words stay in the box
     finally { say.sending = false; }
@@ -233,7 +264,7 @@ export function startChat(orb, setSource) {
         files.push(d); note.textContent = '';
       } catch (e) { note.textContent = `${f.name} was not added. ${e.message}`; }
     }
-    callHim(); showFiles(); box.focus();
+    showFiles(); box.focus();
   }
   $('attach').onclick = () => $('pick').click();
   $('pick').onchange = () => { attach([...$('pick').files]); $('pick').value = ''; };
@@ -245,10 +276,11 @@ export function startChat(orb, setSource) {
   $('form').onsubmit = e => { e.preventDefault(); run && !box.value.trim() ? stop() : say(); };
   box.onkeydown = e => { if (e.key === 'ArrowUp' && !box.value) { const mine = [...log.querySelectorAll('.you')].at(-1)?.textContent; if (mine) { e.preventDefault(); box.value = mine.split('\n\nFrom me:')[0]; box.oninput(); } } if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); } };
   box.oninput = () => {
-    send.textContent = run && !box.value.trim() ? 'Stop' : 'Send';
+    stopper(!!run && !box.value.trim());
     if (!run) mood(box.value ? 'listening' : 'idle');
   };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('palette').open) { if (voice.listening) voice.stop(); else if (run || voice.talking) stop(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('palette').open) { if (voice.listening) voice.stop(); else if (run || voice.talking) stop(); else talking(false); } });
+  $('close').onclick = () => { if (voice.talking) stop(); talking(false); };
 
   // Talk: hold and speak, or tap and speak. Space (when the box is empty), the orb, or the button.
   let pressed = 0;
@@ -300,9 +332,9 @@ export function startChat(orb, setSource) {
   // Hey Octavian. Always off when the page opens: the microphone starts only when you ask for it.
   async function wake(on) {
     try { await voice.wait(on); } catch { on = false; note.textContent = 'He cannot listen for his name: the microphone is blocked.'; }
-    $('wake').setAttribute('aria-pressed', on);
+    $('wake').setAttribute('aria-pressed', on); $('wakes').hidden = !on;
   }
-  $('wake').onclick = () => { const on = $('wake').getAttribute('aria-pressed') !== 'true'; wake(on); };
+  $('wakes').onclick = $('wake').onclick = () => { const on = $('wake').getAttribute('aria-pressed') !== 'true'; wake(on); };
 
   // Which microphone
   const saved = () => { try { return JSON.parse(localStorage.getItem('mic')); } catch { return null; } };
@@ -323,7 +355,7 @@ export function startChat(orb, setSource) {
 
   $('new').onclick = async () => {
     if (run || voice.talking) await stop();
-    try { await get('new', {}); busy(null); words = null; files = []; showFiles(); log.replaceChildren(); note.textContent = ''; mood('idle'); box.focus(); }
+    try { await get('new', {}); busy(null); words = null; files = []; showFiles(); log.replaceChildren(); note.textContent = ''; mood('idle'); talking(true); box.focus(); }
     catch (e) { note.textContent = e.message; }
   };
 
@@ -334,6 +366,7 @@ export function startChat(orb, setSource) {
         const { items, run: live } = await get('state');
         if (live) { const i = items.findLastIndex(m => m.you === live.text); if (i >= 0) items.length = i; items.push({ you: live.text }); }
         for (const m of items) if (m.tool) addStep(m.tool, m.preview, m.id); else { const p = add(m.you ? 'you' : 'him', m.you ?? m.him); if (m.him) complete(p); }
+        fit();
         log.scrollTop = log.scrollHeight;
         note.textContent = '';
         if (live) follow(live.id);
@@ -344,10 +377,11 @@ export function startChat(orb, setSource) {
   open();
 
   return {
-    draft(text) { callHim(); box.value = text; box.focus(); box.setSelectionRange(text.length, text.length); box.oninput(); },     // you still press Send
+    hands,
+    draft(text) { box.value = text; box.focus(); box.setSelectionRange(text.length, text.length); box.oninput(); },     // you still press Send
     say(text) { say(text); },
     busy: () => !!run,
-    reopen: open,
+    reopen() { talking(true); return open(); },
     overdue(list) { late = list; },
     whenDone(then) { done = then; },
   };

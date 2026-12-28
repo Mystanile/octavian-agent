@@ -59,16 +59,23 @@ export function sentences(text) {
   return [done, text.slice(from)];
 }
 
-// The hand gestures that fit a sentence, and when: 0 is its start and 1 its end.
+// The gestures that fit a sentence, when (0 is its start and 1 its end), how long to hold them in seconds, and for a count how many arms.
+const NUMBERS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8 };
 const GESTURES = [
-  [/\b(on the other hand|but|however|instead|although|then again)\b/i, 'other'],
-  [/\b(both|either|everything|altogether|who knows|no idea)\b/i, 'both'],
-  [/\b(the point is|here is|here's|must|never|right now|remember|you said|exactly|first)\b/i, 'point'],
+  [/\b(two|three|four|five|six|seven|eight|(?<![\d.,:$])[2-8](?![\d.,:%]|\s*(?:am|pm)\b))(?= [a-z])/gi, 'count', 1.2],
+  [/\b(on the other hand|but|however|instead|although|then again|the other)\b/gi, 'other', 1.1],
+  [/(?<=^|[.!?;] )no\b|\b(not at all|none|nothing|never|not one|do not|don't|cannot|can't|won't)\b/gi, 'no', 1.2],
+  [/\b(everything|all of|altogether|the whole|both|either|who knows|no idea)\b/gi, 'both', 1.2],
+  [/\b(big|bigger|biggest|huge|large|largest|wide|enormous|a lot|most|far more|hours)\b/gi, 'big', 1.0],
+  [/\b(small|smaller|smallest|tiny|little|short|only|just one|a bit|barely|minutes?)\b/gi, 'small', 1.0],
+  [/\b(the point is|here is|here's|must|right now|remember|you said|exactly|first|now)\b/gi, 'point', 1.4],
 ];
 export function gestures(sentence) {
-  const found = GESTURES.flatMap(([is, name]) => { const m = is.exec(sentence); return m ? [{ at: m.index / sentence.length, name }] : []; }).sort((a, b) => a.at - b.at);
-  if (sentence.length > 25 && !(found[0]?.at < 0.25)) found.unshift({ at: 0, name: 'offer' });
-  return found.filter((g, i) => !i || (g.at - found[i - 1].at) * sentence.length > 15);          // time to finish one before the next
+  const found = GESTURES.flatMap(([is, name, hold]) => [...sentence.matchAll(is)].map(m => ({ at: m.index / sentence.length, name, hold, ...name === 'count' && { n: NUMBERS[m[1].toLowerCase()] } }))).sort((a, b) => a.at - b.at);
+  if (sentence.length > 25 && !(found[0]?.at * sentence.length < 12)) found.unshift({ at: 0, name: 'offer', hold: 1 });
+  const out = [];
+  for (const g of found) if (!out.length || (g.at - out.at(-1).at) * sentence.length > 14 && g.name !== out.at(-1).name) out.push(g);      // time to finish one before the next, and never the same twice in a row
+  return out;
 }
 
 // Is he bringing up a promise that is late? Then the orb turns red. It needs a real late promise and words about it:
@@ -85,6 +92,12 @@ export function callsOut(text, late) {
 
 // Did you ask him to look at your screen? Only a clear request counts.
 export const wantsLook = text => /\b(look at|see|check|read) (this|my screen|the screen|what'?s on my screen)\b(?! (on|in|at) (the web|google))|\bon my screen\b/i.test(text) && !/\b(don'?t|do not|never|stop)\b[^.!?]*\b(look|see|check|read)/i.test(text);
+
+// Did you ask him to do something on your screen? Then the floating bar opens. A question about what is there is only a look.
+export const wantsHands = text => !/\b(don'?t|do not|never|stop)\b/i.test(text) && !/^\W*(what|why|how|who|when|is|are|was|did|do you|tell me)\b/i.test(text) && !/^\W*(i|he|she|we|they|it|my|the|there|someone)\b(?!.{0,3}\b(want|need|would like|like) (you|octavian)\b)/i.test(text) && (
+  /\b(take over|control) (my|the) (screen|mouse|mac|computer)\b|\b(work|do (this|that|it)|help me) on my (screen|mac|computer)\b|\bshow me where to\b/i.test(text) ||
+  /\b(click|press|type|scroll|drag|fill (in|out)|open|close|move|draw|circle|point (at|to)|change|select)\b.*\bon my (screen|mac|computer)\b/i.test(text) ||
+  /^\W*((ok|okay|hey|octavian|please|now|then|can you|could you|would you|will you)\W+)*(click|press(?! (release|coverage|kit|conference|statement))|scroll|drag)\b.*\bfor me\b/i.test(text));
 
 // Did you say his name first? Returns what came after it ('' for only the name), or null. Speech recognition spells the name in several ways.
 export function called(text) {

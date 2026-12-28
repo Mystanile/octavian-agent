@@ -38,7 +38,7 @@ with sync_playwright() as p:
     made = parse_qs(got[0]); assert len(key) > 14 and made['pw'] == made['pw2'] == [key] and '482913' in got[1] and page.input_value('[name=name]') == '', (got, 'the form comes after the account')
     assert key not in ''.join(prompts) and '482913' not in ''.join(prompts) and 'HAS PASSWORD: no' in prompts[0] and 'HAS PASSWORD: chosen just now' in prompts[1]
     job_ = {'link': 'https://acme.com/j', 'company': 'Acme'}; assert apply.confirmation(job_, 0, 'link', 0) == '', 'never a link to another site'
-    assert result(page, job('/login'), ai({'state': 'login', 'why': 'x'}, {'state': 'login', 'why': 'x'})).needs == 'login'; got.clear()
+    assert result(page, job('/login'), ai({'state': 'login', 'why': 'x'}, {'state': 'login', 'why': 'x'})).needs == 'look'; got.clear()
     # He resets a password himself: only after he asked for it, only on a job site, only with a link to this site
     code_mail = apply.recent_mail
     apply.recent_mail = lambda since: [('no-reply@acme.com', 'Reset your password', 'Press the link', ['https://evil.com/reset?token=1', base + '/reset?token=1'])]
@@ -62,9 +62,9 @@ with sync_playwright() as p:
     assert 'Sam' in got[0] and 'the resume' in got[0] and 'First year' in got[0] and 'name="auth"\r\n\r\ny' in got[0] and 'name="hint"\r\n\r\n\r\n' in got[0], 'filled in truly, and the password box left alone'
     # Small things are his own, he thinks twice before he asks, and a code goes into six boxes
     got.clear(); prompts = []; small = {'do': 'pick', 'on': 'Phone type', 'text': 'Mobile', 'from': 'usual'}
-    s = result(page, job('/small', pressed=False), watch(ai({'state': 'stuck', 'moves': fill + [yes], 'ask': [{'q': 'Phone type'}]}, {'state': 'go', 'moves': [small, {'do': 'press', 'on': 'Read and accept'}]}, send, {'state': 'sent', 'why': 'Received'})), {Q: 'Yes'})
+    s = result(page, job('/small', pressed=False, approved=None), watch(ai({'state': 'stuck', 'moves': fill + [yes], 'ask': [{'q': 'Phone type'}]}, {'state': 'go', 'moves': [small, {'do': 'press', 'on': 'Read and accept'}]}, send, {'state': 'sent', 'why': 'Received'})), {Q: 'Yes'})
     assert s.state == 'sent' and 'Mobile' in got[0] and 'name="ok"\r\n\r\n1' in got[0] and 'You wanted to ask' in prompts[1], (s.why, s.ask)
-    hard = {'state': 'go', 'moves': [], 'ask': [{'q': 'Your student number'}]}; s = result(page, job('/small', pressed=False), ai(hard, hard)); assert s.needs == 'answers' and s.ask[0]['q'] == 'Your student number', 'a real fact still goes to Myst'
+    hard = {'state': 'go', 'moves': [], 'ask': [{'q': 'Your student number'}]}; s = result(page, job('/small', pressed=False, approved=None), ai(hard, hard)); assert s.needs == 'answers' and s.ask[0]['q'] == 'Your student number', 'a real fact still goes to Myst'
     s = result(page, {**job('/six'), 'began': 0}, watch(ai({'state': 'go', 'moves': [{'do': 'open_mail', 'on': ''}]}, {'state': 'go', 'moves': [{'do': 'code', 'on': 'digit 0'}]}, {'state': 'drop', 'why': 'enough'}))); assert 'holds a code' in prompts[-1] and ''.join(e.input_value() for e in page.locator('.d').all()) == '482913', s.why
     b.close()
 

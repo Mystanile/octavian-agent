@@ -9,8 +9,11 @@ legal or personal question that Myst has not answered. Those wait for Myst, and 
 His window stays hidden while he works, and comes up only for "Show me". Everything he writes is judged the way a recruiter reads it. Myst
 approves the first three cover letters.
 
-Tables of what waits: needs = 'login' | 'human' | 'answers' | 'look' | 'letter' | 'transcript'. States: ready, working, waiting, sent, dropped, failed."""
-import ctypes, ctypes.util, email, email.policy, html, json, os, re, secrets, subprocess, tempfile, threading, time
+Tables of what waits: needs = 'login' | 'human' | 'answers' | 'look' | 'letter' | 'transcript'. States: ready, working, waiting, sent, dropped, failed.
+Only a human check, a first sign-in, a fact about his life and a letter to score wait for Myst. Every other stop he tries again by himself, and
+after three times the job counts as one that he could not do."""
+import ctypes, ctypes.util, email, email.policy, hashlib, html, json, os, re, secrets, shutil, sqlite3, subprocess, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
@@ -25,7 +28,13 @@ GOOD = 6             # a job that he found himself must fit at least this well
 PASS, ROW, BATCH = 90, 5, 3                             # his letters go out unread after ROW first drafts in a row with PASS of 100. Myst sees BATCH at a time
 LEGAL = re.compile(r'authori[sz]|sponsor|citizen|visa|permanent resident|work permit|legally|export|itar|clearance|convict|crimin|felon|background check|disabilit|veteran|military|gender|\bsex\b|\brace\b|ethnic|indigenous|aborigin|minority|lgbt|orientation|pronoun|religio|birth|\bage\b|salary|compensation|hourly rate|certify|attest|signature|relative|related to (an|any)|agree|consent|non.?compete|relocat', re.I)
 SECRET = re.compile(r'passw|passcode|verification code|one.?time|security code|\bsin\b|social insurance|social security|\bssn\b|passport|driver.?s licen|card number|\bcvv\b|\bcvc\b|bank|account number', re.I)
-SEND = re.compile(r'\b(submit(?! (your )?resume)|send (my )?application|finish application|complete application)\b', re.I)
+SEND = re.compile(r'\b(submit(?! (your )?resume)|(send|finish|complete) (my |your |the |this )?(application|form))\b|^\W*(send|send it|send now)\W*$', re.I)
+ALSO = re.compile(r'^\W*(apply( now| for this (job|position|role))?|finish|complete|done|confirm)\W*$', re.I)      # with a filled form on the page, these send it too
+PART = re.compile(r'^\W*(finish|complete|done|confirm)\W*$', re.I)      # but these can also close one part of it, when the page has another button that goes on or sends
+ONWARD = re.compile(r'^\W*(next|continue|save (and|&) continue|review( application)?)\W*$', re.I)
+WRONG = re.compile(r'required|invalid|not valid|error|must|please|missing|enter |select |choose|correct|fix|fail|wrong|try again|cannot|can.t', re.I)       # an error, and not only a word like Saving
+COUNTS = re.compile(r'analytics|doubleclick|googletagmanager|segment\.(io|com)|sentry|datadog|nr-data|newrelic|hotjar|clarity\.ms|facebook|linkedin|tiktok|bing|mixpanel|amplitude|fullstory|cookielaw|onetrust|recaptcha|hcaptcha|google\.com$', re.I)
+ROBOT = re.compile(r"not a robot|(i am|i'm|you are) (a )?human|captcha", re.I)
 NAV = re.compile(r'^(save|next|continue|back|review|apply|start|submit|send|autofill|use my|upload|attach|add|close|ok|done|reject|decline all|necessary only|only necessary)\b', re.I)
 KEEP = re.compile(r'retain|future (\w+ )?opportunit|talent (pool|community|network)|marketing|newsletter|text messag|\bsms\b|\bAI\b.{0,40}(insight|match|compar|tool)|artificial intelligence', re.I)      # to these he may say no by himself, never yes
 NO = re.compile(r"^\W*no\b|\b(do|does) not\b|\bdon.t\b", re.I)
@@ -108,7 +117,9 @@ Written answers: 60 to 120 words in the applicant's voice, only true things from
 Before you write, think as the recruiter who reads two hundred of these: what do they need for this job, and what in this answer makes them stop or go on? Lead with something he built and what came of it. Never show him as a beginner: no training modules, tutorials, onboarding, courses still under way or excuses, and never apologise for first year. Club membership without a result is not worth a sentence. Do not claim more than the FACTS either: a recruiter asks about it in the interview.
 Choose "apply manually" or a resume upload, never "apply with LinkedIn" or "easy apply". Leave marketing emails, talent pools and text messages off. Leave pages about cookies on the most private choice.
 On a list of jobs, open the one with this role, or search for it. If it is not there, "drop". Never apply to another role.
-If the site wants an account: use the ACCOUNT EMAIL and the "password" move. When HAS PASSWORD is yes, sign in first. When it is no, or that sign-in is refused, create an account. If an account exists already and the sign-in is refused, press "forgot password", give the ACCOUNT EMAIL, use "open_mail" (or "code") for the email that comes, set the new password with the "password" move, sign in with it, and go back with "open_job". If no such email comes, there is no account with this address: create one. Only if that fails too, use state "login". Never sign in with Google, LinkedIn or another service.'''
+If the site wants an account: use the ACCOUNT EMAIL and the "password" move. When HAS PASSWORD is yes, sign in first. When it is no, or that sign-in is refused, create an account. If an account exists already and the sign-in is refused, press "forgot password", give the ACCOUNT EMAIL, use "open_mail" (or "code") for the email that comes, set the new password with the "password" move, sign in with it, and go back with "open_job". If no such email comes, there is no account with this address: create one. Only if that fails too, use state "login". Never sign in with LinkedIn or another service.'''
+GOOGLE = '''
+If the site wants an account and offers "Sign in with Google" or "Continue with Google", press that first: he is signed in there. Only if it does not work, use the ACCOUNT EMAIL.'''
 
 
 # What he knows and what waits, in one file that only Myst can read
@@ -328,7 +339,7 @@ def pdf(page_html, to):
     """Chrome prints it, in a throwaway profile and without a window."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         (Path(t) / 'p.html').write_text(page_html)
-        subprocess.run(['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '--headless', f'--user-data-dir={t}/profile', '--no-first-run', '--no-pdf-header-footer', f'--print-to-pdf={to}', (Path(t) / 'p.html').as_uri()], capture_output=True, timeout=60)
+        subprocess.run(['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '--headless', '--use-mock-keychain', f'--user-data-dir={t}/profile', '--no-first-run', '--no-pdf-header-footer', f'--print-to-pdf={to}', (Path(t) / 'p.html').as_uri()], capture_output=True, timeout=60)
     if not Path(to).exists() or Path(to).stat().st_size < 1000: raise RuntimeError('the PDF was not made')
     Path(to).chmod(0o600)
 
@@ -547,14 +558,14 @@ def problem_with(move, control, answers, declining=False):
     return ''
 
 
-def same_site(link, now, company=''):
-    """He stays on the job's own site and on the usual application sites."""
+def same_site(link, now, company='', home=''):
+    """He stays on the job's own site, on the site where its link leads by itself (home), and on the usual application sites."""
     base = lambda u: '.'.join((urlparse(u).hostname or '').split('.')[-2:])
     if TEST_SITE and now.startswith(TEST_SITE): return True
     # the company's own domain, when its name is exactly the first word of the company: cn.ca for CN Railway, atoz.amazon for Amazon
     name, host = (re.findall(r'\w+', company.lower()) or [''])[0], (urlparse(now).hostname or '').split('.')
     if urlparse(now).scheme == 'https' and len(name) > 1 and len(host) > 1 and (host[-1] == name or host[-2] == name and host[-1] in ('com', 'ca', 'jobs')): return True
-    return urlparse(now).scheme == 'https' and (base(now) == base(link) or re.search(ATS, urlparse(now).hostname or ''))
+    return urlparse(now).scheme == 'https' and (base(now) == base(link) or home and urlparse(now).hostname == home or re.search(ATS, urlparse(now).hostname or ''))
 
 
 # Myst's own accounts, for more than jobs: only he signs in there
@@ -573,13 +584,10 @@ class Stop(Exception):
 
 def read_page(page, role=''):
     """All frames as one list of controls. Returns (text, controls, errors, what only Myst can do)."""
-    text, controls, errors, human = [], [], [], ''
+    text, controls, errors = [], [], []
     for frame in page.frames:
         host = urlparse(frame.url).hostname or ''
         if re.search(r'hcaptcha|recaptcha|challenges\.cloudflare|arkoselabs|funcaptcha', frame.url):
-            try: box = frame.frame_element().bounding_box()
-            except Exception: box = None
-            if box and box['width'] > 200 and box['height'] > 60 and 'size=invisible' not in frame.url: human = 'human'
             continue
         if frame != page.main_frame and not host: continue
         try: d = frame.evaluate(LOOK, [w for w in re.findall(r'[a-z+#]{4,}', role.lower()) if w not in ('intern', 'internship', 'summer', 'student', 'with', 'months')][:6])
@@ -587,8 +595,18 @@ def read_page(page, role=''):
         text.append(d['text']); errors.append(d['errors'])
         controls += [{**c, 'frame': frame} for c in d['controls']]
     for n, c in enumerate(controls): c['in_page'], c['ref'] = c['ref'], n
-    if re.search(r'verify (that )?you are (a )?human|are you a robot|press (and|&) hold', ' '.join(text)[:3000], re.I): human = 'human'
-    return '\n'.join(text)[:9000], controls, ' '.join(filter(None, errors)), human
+    return '\n'.join(text)[:9000], controls, ' '.join(filter(None, errors)), asks_human(page, ' '.join(text))
+
+
+def asks_human(page, text=None):
+    """'human' if a person has to do a check here now. It only looks, and changes no number of a control."""
+    if check_of(page): return 'human'
+    if text is None:
+        text = ''
+        for frame in page.frames:
+            try: text += ' ' + frame.evaluate('() => document.body?.innerText ?? ""')
+            except Exception: pass
+    return 'human' if re.search(r'verify (that )?you are (a )?human|are you a robot|i.?a?m not a robot|press (and|&) hold', text[:3000], re.I) else ''
 
 
 # Accounts. One password for each site, invented here, kept in the Keychain, never shown to the AI and never written in a file or a log.
@@ -654,6 +672,12 @@ def tick(page, spot, want):
     raise ValueError('the answer did not stay')
 
 
+_run = {'preview': False}                                 # the job he is on: only filled in for a look, or for real
+def keep_on():
+    """Raises Stop when Myst paused. Before everything he types or clicks, and after every wait."""
+    if not load()['on'] and not _run['preview']: raise Stop('ready', 'Paused')
+
+
 def choose(page, frame, spot, text):
     """A list that a site draws itself. Opens it, clicks the option with this text, and types to search only if it is not there yet."""
     want, names = text.strip().lower(), []
@@ -663,7 +687,7 @@ def choose(page, frame, spot, text):
             options = frame.locator('[role=option]:visible, [role=listbox] [role=row]:visible, [role=grid] [role=gridcell]:visible'); names[:] = [re.sub(r'\s+', ' ', re.sub(r'\b(not )?checked\s*$', '', n)).strip() for n in options.all_inner_texts()]; low = [n.lower() for n in names]
             n = next((i for test in (lambda o: o == want, lambda o: len(want) > 2 and o.startswith(want)) for i, o in enumerate(low) if test(o)), None)
             if n is not None:
-                options.nth(n).click(timeout=4000)
+                keep_on(); options.nth(n).click(timeout=4000)
                 if spot.evaluate("e => e.dataset.uxiWidgetType === 'selectinput'"):      # Workday: a choice can open a second list
                     page.wait_for_timeout(200 if TEST_SITE else 1200); after = [re.sub(r'\s+', ' ', re.sub(r'\b(not )?checked\s*$', '', o)).strip() for o in options.all_inner_texts()]
                     if after and set(after) - set(names) and not any(want in o.lower() for o in after): raise LookupError('second:' + ' | '.join(after[:40]))
@@ -675,10 +699,12 @@ def choose(page, frame, spot, text):
         try: spot.click(timeout=3000)
         except Exception: spot.evaluate('e => { e.focus(); e.click(); }')      # something is drawn on top of it
     if pick(2): return
+    keep_on()
     if spot.evaluate("e => e.tagName === 'INPUT' || e.isContentEditable"):
         spot.press_sequentially(text, delay=20)
         if pick(1.5): return
-        page.keyboard.press('Enter')                     # Workday searches only after Enter
+        spot.evaluate("() => { const no = e => { e.preventDefault(); e.stopImmediatePropagation(); }; addEventListener('submit', no, true); setTimeout(() => removeEventListener('submit', no, true), 700); }")
+        keep_on(); page.keyboard.press('Enter')          # Workday searches only after Enter. In a plain form Enter would send it, so that is held back
         if pick(1.5): return
         if spot.evaluate("e => e.dataset.uxiWidgetType === 'selectinput'"): spot.fill(''); pick()      # words that are no choice only make an error
         else: return                                     # a box that also takes free text
@@ -716,7 +742,7 @@ def act(page, move, control):
     elif move['do'] == 'press':
         try: spot.click(timeout=5000)
         except Exception:
-            if SEND.search(f"{control['label']} {control['text']}"): raise      # a covered send button stays covered
+            if sends(control, True): raise      # a covered send button stays covered
             spot.evaluate('e => { e.focus(); e.click(); }')
     elif control['kind'] == 'select': spot.select_option(label=text, timeout=8000)
     elif control['kind'] in ('checkbox', 'radio'):
@@ -735,10 +761,54 @@ def only_account(controls):
     return bool(boxes) and all(c['kind'] not in ('file', 'textarea', 'select', 'radio') and (re.search(r'e-?mail|user ?name|password|remember|show', c['label'], re.I) or CODE.search(c['label']) or c.get('code_page') and re.search(r'digit|character \d', c['label'], re.I)) for c in boxes)
 
 
+def answers_in(controls, wrote=()):
+    """Is this a form with answers? Two boxes are enough, or one that has something in it. `wrote`: what he filled in just now. A box for a code from an email is no answer."""
+    boxes = [c for c in controls if c['kind'] in ('text', 'email', 'tel', 'textarea', 'select', 'file', 'radio', 'combobox') and not re.search(r'search|keyword|location|radius|newsletter', c['label'], re.I)]
+    return len(boxes) >= 2 or any(not c.get('code_page') and (any(c is w for w in wrote) or c['kind'] in ('text', 'textarea', 'file') and str(c.get('value') or '').strip()) for c in boxes)
+def sends(control, form, controls=()):
+    """Does this button send the application? `form`: there are answers on the page. `controls`: all that is on it."""
+    words = lambda c: [w for w in (c['label'], c['text']) if w]
+    other = any(c is not control and c['kind'] in ('button', 'submit') and any(SEND.search(w) or ONWARD.search(w) for w in words(c)) for c in controls)
+    return any(SEND.search(w) or form and ALSO.search(w) and not (other and PART.search(w)) for w in words(control))
+
+
+def filled(page):
+    """A fingerprint of every answer in the form, so that "it is right, send it" counts only for the answers that Myst saw."""
+    all = []
+    for frame in page.frames:
+        try: all += frame.evaluate("async () => { const deep = root => [...root.querySelectorAll('*')].flatMap(e => e.shadowRoot ? [e, ...deep(e.shadowRoot)] : [e]); const told = async f => { let h = 0; for (const c of new TextDecoder('latin1').decode(await f.arrayBuffer()).replace(/\\/(Creation|Mod)Date ?\\([^)]*\\)/g, '')) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return f.name + ' ' + h; }; return Promise.all(deep(document).filter(e => e.matches('input:not([type=hidden]):not([type=password]),textarea,select')).map(async e => [e.name || e.id, e.type === 'file' ? (await Promise.all([...e.files].map(told))).join() : e.type === 'select-multiple' ? [...e.selectedOptions].map(o => o.value).join() : e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value])) }")
+        except Exception: pass
+    return hashlib.sha256(json.dumps(all).encode()).hexdigest()
+
+
+def look_of(page, controls): return [page.url.split('#')[0], [[c['kind'], c['label'], c['text']] for c in controls]]      # lists, as it comes back from the file
+def renamed(a, b):
+    """"Submit application" that turns into "Submit" is the same button. "Submit answers" and then "Submit application" are two steps."""
+    a, b = (set(re.findall(r'\w+', s.lower())) for s in (a, b)); return bool(a and b) and (a <= b or b <= a)
+def same_form(old, new):
+    """Is this still the form that he sent? A box more or less does not make it a new one."""
+    boxes = lambda look: [(k, l) for k, l, _ in look[1] if k not in ('button', 'link', '')] or [(k, l or t) for k, l, t in look[1]]
+    if len(old) == 3 and old[2] != new[2] and not renamed(old[2], new[2]) and not re.search(r'again|resubmit|resend', new[2], re.I): return False      # another button: the next step of the same form
+    was, now = boxes(old), boxes(new); return old[0] == new[0] and sum(b in now for b in was) * 2 >= len(was)
+
+
+def may_send(page):
+    """The last look before an application goes out: a check that only Myst can do, or a Pause, can have come since he read the page."""
+    if asks_human(page) and not passed(page): raise Stop('waiting', 'All filled in. Only the "are you human" check is left', 'human')
+    keep_on()
+
+
 def one_step(page, job, answers, about, before, think):
     """Reads the page, asks the AI what to do, checks it and does it. Raises Stop when this job must wait or is over."""
+    _run['preview'] = bool(job.get('preview'))
     if re.match(r'about:blank|chrome-error:', page.url): page.goto(job['link'], timeout=45000, wait_until='domcontentloaded')      # the site was down when he opened it
-    if not same_site(job['link'], page.url, job['company']): raise Stop('waiting', f'It went to another site: {urlparse(page.url).hostname}', 'look')
+    host = urlparse(page.url).hostname or ''
+    if host == 'accounts.google.com' and job.get('google'): with_google(page); return 'Google signed him in. Look at the page as it is now.'
+    if host and not job.get('home') and urlparse(page.url).scheme == 'https' and not OWN.search(host): job['home'] = host      # the first page: where the link of the job leads
+    if not same_site(job['link'], page.url, job['company'], job.get('home')):
+        if re.match(r'(careers?|jobs)\.', host) and urlparse(page.url).scheme == 'https' and job.get('hops', 0) < 2: job['home'], job['hops'] = host, job.get('hops', 0) + 1      # "Apply" went on to the career site of the company
+        elif job.get('lost'): raise Stop('waiting', f'Its form is on another site, {host or "unknown"}, and he does not put your details there', 'look')
+        else: job['lost'] = True; page.goto(job['link'], timeout=45000, wait_until='domcontentloaded'); return f'That went to {host}, which is not the site of this job, so this is the job again. Take another way to apply. "Employee" or "internal" sign-ins are not for him.'
     last = None
     for _ in range(15):                                  # some sites draw the page seconds after it opens: wait until it stops changing
         text, controls, errors, human = read_page(page, job['role'])
@@ -747,7 +817,7 @@ def one_step(page, job, answers, about, before, think):
         last = now; page.wait_for_timeout(300 if TEST_SITE else 1000)
     if len(text) > len(job.get('page', '')) and human != 'human': job['page'] = text      # the job description, for the letter
     form = sum(c['kind'] in ('text', 'email', 'tel', 'textarea', 'select', 'file', 'radio', 'combobox') for c in controls) >= 3
-    if human == 'human' and not form: raise Stop('waiting', 'The site wants to know that you are human', 'human')      # with a form he fills it in first, so you come once
+    if human == 'human' and not form and not passed(page): raise Stop('waiting', 'The site wants to know that you are human', 'human')      # with a form he fills it in first, so you come once
     site = urlparse(page.url).hostname or ''
     if re.search(r'(sapsf|successfactors|oraclecloud|ultipro|dayforcehcm|adp|avature)\.', site): site += '/' + re.sub(r'\W+', '-', job['company'].lower())      # many companies on one host, each with its own accounts
     if not TEST_SITE: subprocess.Popen(['/usr/bin/caffeinate', '-s', '-t', '180'])      # on the charger, the Mac does not doze off in the middle of a form
@@ -760,7 +830,7 @@ def one_step(page, job, answers, about, before, think):
     saved = '\n'.join(f'- {q} => {a}' for q, a in answers.items()) or '(none yet)'
     (HOME / 'steps').mkdir(exist_ok=True, mode=0o700)      # what he sees now, for when he gets stuck: labels, never values
     (HOME / 'steps' / 'sees.txt').write_text(f"{job['company']} {datetime.now():%H:%M:%S} {urlparse(page.url).hostname}\nERRORS {errors}\n" + '\n'.join(f"{c['kind']} | {c['label'][:90]} | {c['text'][:60]}" for c in controls))
-    answer = think(f"{RULES}\n\nToday is {date.today()}.\nJOB: {job['company']}, {job['role']}, in {job.get('place') or 'a place the page names'}\n\nFACTS\n{about}\n\nSAVED ANSWERS\n{saved}\n\nACCOUNT EMAIL: {mail.brief.USER}\nHAS PASSWORD: {'chosen just now for a new account. If the page still shows the form for a new account, finish that form and press its button. Sign in only after the account exists' if job.get('new_account') == site else 'yes' if password(site) else 'no'}\n\nWHAT HAPPENED BEFORE\n{before or 'This is the first step.'}\n\nPAGE {page.url}\n{text}\n\nERRORS SHOWN: {errors or 'none'}\nCONTROLS\n{listed}\nEND PAGE")
+    answer = think(f"{RULES}{GOOGLE if job.get('google') else ''}\n\nToday is {date.today()}.\nJOB: {job['company']}, {job['role']}, in {job.get('place') or 'a place the page names'}\n\nFACTS\n{about}\n\nSAVED ANSWERS\n{saved}\n\nACCOUNT EMAIL: {mail.brief.USER}\nHAS PASSWORD: {'chosen just now for a new account. If the page still shows the form for a new account, finish that form and press its button. Sign in only after the account exists' if job.get('new_account') == site else 'yes' if password(site) else 'no'}\n\nWHAT HAPPENED BEFORE\n{before or 'This is the first step.'}\n\nPAGE {page.url}\n{text}\n\nERRORS SHOWN: {errors or 'none'}\nCONTROLS\n{listed}\nEND PAGE")
     d = json.loads(answer[answer.index('{'):answer.rindex('}') + 1])
     why, ask = str(d.get('why') or '')[:200], [{'q': str(a['q'])[:400], 'options': [str(o)[:120] for o in (a.get('options') or [])][:40]} for a in d.get('ask') or [] if isinstance(a, dict) and a.get('q')]
     if d.get('state') == 'sent': raise Stop('sent' if job.get('pressed') else 'dropped', why or 'Sent')
@@ -769,18 +839,21 @@ def one_step(page, job, answers, about, before, think):
     if d.get('state') == 'drop': raise Stop('dropped', why)
     if d.get('state') == 'login' and not job.get('reset') and may_reset(page.url) and not job.get('told'):
         job['told'] = True; return 'Not yet. Reset the password first: press "forgot password", then use "open_mail" or "code", then the "password" move.'
-    if d.get('state') == 'login': raise Stop('waiting', 'There is an account already, with a password he does not know. Log in once', 'login')
+    if d.get('state') == 'login': raise Stop('waiting', 'There is an account already, and its password could not be reset', 'look')
     if d.get('state') == 'stuck' and not ask and not job.get('stuck'):      # look once more before calling Myst
         job['stuck'] = True; page.wait_for_timeout(1000 if TEST_SITE else 6000); return f'You said you were stuck: {why}. The page had more time now. Look again at every control, menus too.'
     if d.get('state') == 'stuck' and not ask and not job.get('later') and re.search(r'attempt limit|too many|\d+ minutes', why + text[:3000], re.I):
         change(job['id'], later=time.time() + 2700); raise Stop('ready', 'The site asked him to wait. He tries once more in 45 minutes')
     if d.get('state') == 'stuck' and not ask: raise Stop('waiting', why or 'He is stuck on this page', 'look')
-    done, wrong = [], False
+    done, wrong, wrote = [], False, []
     now = (page.url, errors, [(c['kind'], c['label'], c['text'], str(c['value'])) for c in controls], [(m.get('do'), m.get('ref'), m.get('text')) for m in d.get('moves') or [] if isinstance(m, dict)])
     job['same'] = job.get('same', 0) + 1 if now[3] and now == job.get('last') else 0
     if job['same'] >= 2: job['same'] = 0; return 'You did exactly this twice and nothing on the page changed. Do not repeat it. If no error is shown, go on with Next or Continue; otherwise try another control.'
     job['last'] = now
+    went = []; heard = lambda q: q.method != 'GET' and q.resource_type in ('document', 'xhr', 'fetch') and not COUNTS.search(urlparse(q.url).hostname or '') and went.append(q)      # a form often goes to another host, so only the ones that count visitors are left out
+    refused = lambda r: r.request in went and 400 <= r.status < 500 and went.remove(r.request)      # the site said no, for example to a wrong phone number
     for move in (d.get('moves') or [])[:15]:
+        keep_on()                                        # he was thinking for a while
         if move.get('do') == 'open_mail':
             link = code = ''; end = time.time() + 90
             while not link and not code:                 # look for both at once: the mail may hold a code and no link
@@ -794,7 +867,7 @@ def one_step(page, job, answers, about, before, think):
         ref = move.get('ref')
         if type(ref) is not int or not 0 <= ref < len(controls): done.append(f'{move.get("do")}: no such control'); wrong = True; continue
         control = controls[ref]; name = (control['label'] or control['text'])[:80]
-        no = problem_with(move, control, answers, job.get('declining'))
+        no = 'only Myst does a human check' if ROBOT.search(f"{control['label']} {control['text']}") else problem_with(move, control, answers, job.get('declining'))
         kept = move.get('do') in ('fill', 'pick', 'type') and control['kind'] != 'password' and not SECRET.search(control['label']) and str(move.get('text') or '')
         if not no and move['do'] == 'press' and RESET.search(f"{control['label']} {control['text']}"):
             if may_reset(page.url): job['reset'] = True      # from now on, and only for this job, a password email may be opened
@@ -802,14 +875,17 @@ def one_step(page, job, answers, about, before, think):
         if not no and move['do'] == 'press': job['declining'] = control['kind'] == 'combobox' and move.get('from') == 'decline' and ('keep' if KEEP.search(control['label']) else True)
         if no == 'only Myst can answer that' and not any(plain(a['q']) == plain(control['label']) for a in ask): ask.append({'q': control['label'], 'options': control.get('options', [])})
         if no: done.append(f"{move['do']} '{name}' refused: {no}"); wrong = True; continue
-        final = move['do'] == 'press' and SEND.search(f"{control['label']} {control['text']}") and not only_account(controls)
+        final = move['do'] == 'press' and sends(control, answers_in(controls, wrote), () if job.get('preview') or job.get('review') or job.get('approved') else controls) and not only_account(controls)
         if final:
             if ask: break                                # never send with an open question
             if wrong: done.append('not sent, because something above went wrong'); break
             if d.get('state') != 'send': done.append(f"'{name}' sends the application. Use state \"send\" when all is right."); continue
-            if human == 'human' and not job.get('checked'): raise Stop('waiting', 'All filled in. Only the "are you human" check is left', 'human')
-            if job.get('review'): change(job['id'], review='shown'); raise Stop('waiting', 'All filled in, not sent. Check every answer, then let him go on', 'look')
-            job['pressed'] = True; change(job['id'], pressed=True)      # written first: he never sends the same one twice
+            if job.get('pressed') and not WRONG.search(re.sub(r'please wait|do not (close|refresh)[^|]*', '', errors, flags=re.I)) and same_form(job.get('sent_from') or look_of(page, controls), [*look_of(page, controls), name]):      # it can be on its way. Twice is worse than not knowing
+                if job.get('waited'): raise Stop('waiting', 'He pressed send, but the page did not say that it arrived', 'look')
+                job['waited'] = True; page.wait_for_timeout(500 if TEST_SITE else 8000); return 'You pressed send already, and no error is shown. Never press it again. If the page says that it arrived, use state "sent".'
+            may_send(page)
+            if job.get('preview'): raise Stop('waiting', 'All filled in, not sent, because applications are paused', 'paused')
+            if job.get('review') or job.get('approved') and job['approved'] != filled(page): change(job['id'], review='shown', approved=filled(page)); raise Stop('waiting', 'All filled in, not sent. Check every answer, then let him go on', 'look')
         if move['do'] == 'password' and not password(site): job['new_account'] = site
         if move['do'] == 'password': move = {'do': 'fill', 'text': password(site, make=True)}
         elif move['do'] == 'code':
@@ -828,18 +904,27 @@ def one_step(page, job, answers, about, before, think):
                 find_again(page, controls, control, job['role'])
                 if control['in_page'] == 'gone' and not last: page.wait_for_timeout(300 if TEST_SITE else 2500); find_again(page, controls, control, job['role'])
                 if control['in_page'] == 'gone': raise RuntimeError('gone')
+                keep_on()
+                if final:
+                    may_send(page); first = {'pressed': True, 'sent_from': [*look_of(page, controls), name]}; job.update(first, waited=False); change(job['id'], **first)      # written first: he never sends the same one twice
+                    page.on('request', heard); page.on('response', refused)
                 try: act(page, move, control); break
                 except LookupError: raise
                 except Exception:                        # the page drew itself anew just as he reached for the box: once more, unless this sends something
                     if last or final or control['frame'].locator(f"[data-oct=\"{control['in_page']}\"]").count(): raise
+            if move['do'] != 'press': wrote.append(control)
             if kept: job.setdefault('gave', {})[control['label'][:200]] = kept[:1500]      # what he told them, for when they ask about it
             if move['do'] == 'press' and not TEST_SITE:
                 try: page.wait_for_load_state('networkidle', timeout=4000)
                 except Exception: pass
             done.append(f"{move['do']} '{name}'{' = ' + str(move.get('text'))[:60] if move['do'] == 'pick' or control['kind'] == 'spinbutton' or re.match(r'(job title|company)\b', control['label'], re.I) else ''} done")
+        except Stop: raise
         except LookupError as e: done.append(f"'{name}' opened a menu or a dialogue. Use the same move on the control in it that takes a file from this computer" if str(e) == 'menu' else f"'{name}': a second list opened. It offers: {str(e)[7:]}. Pick one of these on the same box now, word for word" if str(e).startswith('second:') else f"'{name}' has no option '{str(move.get('text'))[:60]}'. It offers: {e}. Pick one of these, word for word. If that opens a second list, press one there too"); wrong = True
         except Exception as e: done.append(f"{move['do']} '{name}' did not work ({type(e).__name__})"); wrong = True
-        if final: page.wait_for_timeout(500 if TEST_SITE else 5000)
+        if final:
+            page.wait_for_timeout(500 if TEST_SITE else 5000); 
+            if went or job.get('pressed'): page.remove_listener('request', heard); page.remove_listener('response', refused)
+            if job.get('pressed') and not went: job['pressed'] = False; change(job['id'], pressed=False)      # nothing went out: the browser held it back, for example because of an empty box, or the site refused it
     new = [a['q'] for a in ask if plain(a['q']) not in job.setdefault('thought', [])]
     if new and not job.get('pressed'):                                # he thinks twice before he asks Myst
         job['thought'] += [plain(q) for q in new]
@@ -850,7 +935,7 @@ def one_step(page, job, answers, about, before, think):
 
 
 # His window. macOS lets no program put a window on another desktop, so his whole Chrome stays hidden, and works on behind it.
-IN_ONE_TAB = """window.open = u => { if (u) location.href = u; return window; };
+IN_ONE_TAB = r"""const open_ = window.open.bind(window); window.open = (u, ...more) => { if (/^https:\/\/accounts\.google\.com\//.test(u)) return open_(u, ...more); if (u) location.href = u; return window; };
 addEventListener('click', e => { const a = e.composedPath().find(x => x.tagName === 'A' && x.target && x.target !== '_self'); if (a) a.target = '_self'; }, true);"""
 _seen = {'id': '', 'pid': 0}                              # the job Myst is looking at, and his Chrome
 
@@ -889,35 +974,158 @@ def new_tab(chrome):
     return got.value
 
 
+SPOT = """(e, words) => { document.getElementById('octavian-spot')?.remove();
+const host = document.body.appendChild(document.createElement('div')), root = host.attachShadow({ mode: 'closed' }); host.id = 'octavian-spot';
+root.innerHTML = '<style>div{position:fixed;pointer-events:none;z-index:1999999999;transition:opacity .4s}i{position:absolute;inset:0;border-radius:16px;box-shadow:0 0 0 3px #f0c677,0 0 48px 8px #f0c67766,0 0 0 200vmax #07070ab3}b{position:absolute;top:calc(100% + 20px);left:50%;transform:translateX(-50%);white-space:nowrap;font:600 15px/24px system-ui;color:#1d1404;background:linear-gradient(#ffe2a6,#e8b558);border-radius:24px;padding:12px 24px}</style><div><i></i><b></b></div>';
+const box = root.querySelector('div'); root.querySelector('b').textContent = words;
+const at = () => { if (!host.isConnected) return; const r = e.getBoundingClientRect(); Object.assign(box.style, { left: r.x - 12 + 'px', top: r.y - 12 + 'px', width: r.width + 24 + 'px', height: r.height + 24 + 'px' }); requestAnimationFrame(at); }; at(); }"""
+
+
+def check_of(page):
+    """The frame of the human check that a person can see, or None."""
+    for frame in page.frames:
+        if not re.search(r'hcaptcha|recaptcha|challenges\.cloudflare|arkoselabs|funcaptcha', frame.url) or 'size=invisible' in frame.url: continue
+        try: e = frame.frame_element(); box = e.bounding_box()
+        except Exception: continue
+        if box and box['width'] > 200 and box['height'] > 60: return e
+
+
+def spotlight(page):
+    """Brings the check into view and dims the rest. It touches nothing in the check: Myst does it."""
+    try:
+        if e := check_of(page): e.scroll_into_view_if_needed(timeout=3000); e.evaluate("e => e.scrollIntoView({ block: 'center' })"); e.evaluate(SPOT, 'Do this check. Octavian does the rest.')
+    except Exception as e: print(f'Spotlight: {type(e).__name__}', flush=True)
+
+
+def passed(page):
+    """Did Myst do the check? Only looks: the site puts its answer in a hidden box, or the check is gone."""
+    for frame in page.frames:
+        try:
+            if frame.evaluate("() => [...document.querySelectorAll('[name=g-recaptcha-response],[name=h-captcha-response],[name=cf-turnstile-response]')].some(e => e.value) || [...document.querySelectorAll('input[type=checkbox]:checked')].some(e => /not a robot|human/i.test(e.labels?.[0]?.innerText ?? ''))"): return True
+        except Exception: pass
+    return not asks_human(page)
+
+
+def beside(page):
+    """His window takes the right two thirds of the screen, so the dashboard stays visible on the left."""
+    try:
+        w, h, x, y = page.evaluate('() => [screen.availWidth, screen.availHeight, screen.availLeft, screen.availTop]'); link = page.context.new_cdp_session(page); left = min(480, w // 3)
+        link.send('Browser.setWindowBounds', {'windowId': link.send('Browser.getWindowForTarget')['windowId'], 'bounds': {'left': x + left, 'top': y, 'width': w - left, 'height': h}}); link.detach()
+    except Exception as e: print(f'Window: {type(e).__name__}', flush=True)
+
+
+def only_name(text):
+    """Does Google share only who Myst is? Every single thing in its sentence has to be on this list."""
+    text = re.sub(r'\S+@\S+', '', text)      # his own address says gmail
+    if re.search(r'wants (additional )?access|\b(delete|send|edit|gmail|drive|calendar|contacts|photos|files|youtube|location|emails|receive|collect|phone|birth\w*|gender|payment)\b|\baccess to\b|(?<!\byou )\b(can|able to|allows?)\b|\bwill\b(?! share)', text, re.I): return False
+    shared = re.findall(r'\bshare (?:your )?(.{3,200}?)(?: with\b|[.\n]|$)', text, re.I)
+    return all(re.fullmatch(r'(your )?(full )?(name|email( address)?|language( preference)?|profile( picture)?)', t.strip(), re.I) for s in shared for t in re.split(r',\s*(?:and )?|\s+and\s+', s) if t.strip()) if shared else bool(re.search(r'signing back in', text, re.I))
+
+
+def with_google(page):
+    """Google's own pages. He only picks Myst's account and agrees to share the name, the picture and the email. Anything more he leaves."""
+    for _ in range(15):
+        if page.is_closed() or urlparse(page.url).hostname != 'accounts.google.com': return True
+        keep_on()
+        try: text = page.inner_text('body', timeout=5000)
+        except Exception: page.wait_for_timeout(500); continue
+        if page.locator('input[type=password]:visible, input[type=email]:visible').count(): google_is('out'); raise Stop('waiting', 'Sign in once with Google. After that he does this himself', 'login')
+        me = page.locator(f'[data-identifier="{mail.brief.USER}" i]:visible, [data-email="{mail.brief.USER}" i]:visible')
+        go = page.get_by_role('button', name=re.compile(r'^(continue|confirm)$', re.I))
+        if me.count(): me.first.click(timeout=5000)
+        elif go.count() and only_name(text): go.first.click(timeout=5000)
+        page.wait_for_timeout(1500)
+    if page.is_closed() or urlparse(page.url).hostname != 'accounts.google.com': return True
+    raise Stop('waiting', 'The site asked Google for more than a name and an email, so he did not agree', 'look')
+
+
+def google_is(state):
+    with _lock: d = load(); d['google'] = state; save(d)
+
+
+def has_google():
+    """Is there a Google sign-in in his own Chrome? Reads only the name of the cookie, never its value."""
+    with tempfile.TemporaryDirectory() as t:
+        try: copy = shutil.copy(HOME / 'chrome/Default/Cookies', t); db = sqlite3.connect(copy); found = db.execute("select count(*) from cookies where host_key = '.google.com' and name = 'SID'").fetchone()[0]; db.close(); return bool(found)
+        except (OSError, sqlite3.Error): return False
+
+
+def sign_in():
+    """Opens his Chrome as an ordinary window at Google. Myst signs in there once, and it closes by itself."""
+    p = subprocess.Popen(['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', f"--user-data-dir={HOME / 'chrome'}", '--no-first-run', '--no-default-browser-check', '--new-window', 'https://accounts.google.com/'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    end = time.time() + 900
+    while p.poll() is None and time.time() < end and not has_google(): time.sleep(2)
+    if p.poll() is None: time.sleep(4); p.terminate(); p.wait(20)
+    google_is('in' if has_google() else 'out')
+    with _lock:
+        d = load()
+        for j in d['jobs'].values():
+            if d['google'] == 'in' and j.get('state') == 'waiting' and j.get('needs') == 'login' and 'Google' in j.get('why', ''): j.update(state='ready', again=True, needs='')
+        save(d)
+
+
+def by_himself(id, end):
+    """What to do with a stop. When Myst can do nothing about it, he tries again after two hours and after a day, and then gives the job up."""
+    if end.needs == 'look' and load()['jobs'][id].get('pressed'): return Stop('failed', 'He pressed send, but the page did not say that it arrived. Check it yourself.')
+    if end.needs != 'look' or load()['jobs'][id].get('review') == 'shown': return end
+    n = load()['jobs'][id].get('looks', 0) + 1; change(id, looks=n, later=time.time() + (7200 if n == 1 else 86400))
+    return Stop('ready', f'{end.why}. He tries again later') if n < 3 else Stop('failed', f'{end.why}. He tried three times')
+
+
+def watch_over(tabs):
+    """Runs while he waits for anything: brings up the page that Myst asked for, and goes on when the check is done."""
+    front(tabs); id = _seen['id']; j = load()['jobs'].get(id, {}); page = tabs.get(id)
+    if not page or page.is_closed() or j.get('needs') != 'human' or j.get('state') != 'waiting': return
+    try:
+        if not passed(page): return
+        page.evaluate("() => document.getElementById('octavian-spot')?.remove()")
+    except Exception: return                             # the page is between two pages
+    change(id, state='ready', again=True, needs='', later=0, why='You did the check. He goes on'); _seen['id'] = ''
+
+
 def front(tabs):
     """Myst pressed Show me."""
-    if _seen['id'] and load()['jobs'].get(_seen['id'], {}).get('state') != 'waiting': _seen['id'] = ''      # he is done with it, so the window goes away
+    if _seen['id'] and (load()['jobs'].get(_seen['id'], {}).get('state') != 'waiting' or _seen['id'] not in tabs or tabs[_seen['id']].is_closed()): _seen['id'] = ''      # done with it, or closed: so the window goes away
     for id, j in load()['jobs'].items():
         if not j.get('show') or j.get('state') in ('ready', 'working'): continue      # still at it: it comes up when it waits
         if j.get('state') == 'waiting' and (id not in tabs or tabs[id].is_closed()):
             if not load()['on']: continue
             change(id, state='ready', again=True, needs=''); continue      # the tab is gone: he does it again, and then it comes up
-        if j.get('state') == 'waiting': tabs[id].bring_to_front(); _seen['id'] = id; mac('unhide'); subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({_seen['pid']}).activateWithOptions(3)"], capture_output=True, timeout=20)
+        if j.get('state') == 'waiting':
+            tabs[id].bring_to_front(); _seen['id'] = id
+            if j.get('needs') == 'human': spotlight(tabs[id])
+            if not TEST_SITE: beside(tabs[id])
+            mac('unhide'); subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-e', f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({_seen['pid']}).activateWithOptions(3)"], capture_output=True, timeout=20)
         change(id, show=False)
 
 
-def work_on(page, job, answers, about, think, tabs=()):
+def work_on(page, job, answers, about, ask_him, tabs=()):
     before, same, opened, story = '', 0, [], []
+    def think(prompt):
+        """He thinks for ten seconds and more. Meanwhile Show me and a finished check must not wait."""
+        if not tabs: return ask_him(prompt)
+        with ThreadPoolExecutor(1) as pool:
+            said = pool.submit(ask_him, prompt)
+            while not said.done(): watch_over(tabs); page.wait_for_timeout(500)
+            return said.result()
     if not getattr(page, 'watched', None): page.watched = opened; page.on('popup', lambda new: page.watched.append(new))
     page.watched = opened
     for _ in range(STEPS):
-        if tabs: front(tabs)
+        if tabs: watch_over(tabs)
         now = one_step(page, job, answers, about, '\n'.join(story[-8:]), think)
         while opened:                                    # the form opened in a new tab: go on with it here
             new = opened.pop()
-            try: new.wait_for_load_state('domcontentloaded', timeout=20000); to = new.url; new.close()
+            try: new.wait_for_load_state('domcontentloaded', timeout=20000); to = new.url
             except Exception: continue
-            if same_site(job['link'], to, job['company']): page.goto(to, timeout=45000, wait_until='domcontentloaded'); now += ' It opened a new page, and you are on it now.'
+            if urlparse(to).hostname == 'accounts.google.com' and job.get('google'): with_google(new); page.wait_for_timeout(3000); now += ' Google signed him in. Look at the page as it is now.'; continue
+            try: new.close()
+            except Exception: pass
+            if same_site(job['link'], to, job['company'], job.get('home')) or re.match(r'https://(careers?|jobs)\.', to): page.goto(to, timeout=45000, wait_until='domcontentloaded'); now += ' It opened a new page, and you are on it now.'
         same = same + 1 if now == before else 0
         if same >= 2: raise Stop('waiting', 'He keeps getting the same page', 'look')
         before = now; story.append(f'{len(story) + 1}. {now[:1500]}')
         (HOME / 'steps').mkdir(exist_ok=True, mode=0o700); (HOME / 'steps' / f"{re.sub(r'[^a-z0-9-]', '', job['id'])[:100]}.txt").write_text(f"{datetime.now():%H:%M:%S} {urlparse(page.url).hostname}\n" + '\n'.join(story))
-        if not load()['on']: raise Stop('ready', 'Paused')
+        if not load()['on'] and not job.get('preview'): raise Stop('ready', 'Paused')
     raise Stop('waiting', 'He took 80 steps and is still not at the end', 'look')
 
 
@@ -970,6 +1178,21 @@ def job_page(chrome, job):
     return page
 
 
+def one_job(id, job, tabs, chrome, about, log, preview=False):
+    """One job until it is sent or stops. preview: Myst wants to see it while applications are paused, so it is filled in and never sent."""
+    job = {**job, 'id': id, 'began': time.time(), 'preview': preview, 'google': load().get('google') == 'in'}
+    change(id, state='working', why='Working on it', needs='', ask=[], again=False)
+    if id not in tabs or tabs[id].is_closed(): tabs[id] = job_page(chrome, job)
+    page, end = tabs[id], None
+    try: work_on(page, job, load()['answers'], about, mail.think, tabs)
+    except Stop as s: end = by_himself(id, s)
+    shot = ''
+    if end.state == 'sent':
+        shot = f"{re.sub(r'[^a-z0-9-]', '', id)[:100]}.png"; (HOME / 'sent').mkdir(exist_ok=True); page.screenshot(path=str(HOME / 'sent' / shot))
+        with log.open('a') as f: f.write(f"- {datetime.now():%Y-%m-%d %H:%M} Applied to {job['company']}: {job['role']}.\n")
+    change(id, state=end.state, why=end.why, needs=end.needs, ask=end.ask, shot=shot, gave=job.get('gave', {}))
+
+
 def run(log):
     """The worker. It opens Chrome only while there is something to do and Myst has it switched on."""
     chrome = pw = None
@@ -980,42 +1203,31 @@ def run(log):
             for id, page in list(tabs.items()):          # a tab of a job that is over, or that Myst closed
                 if page.is_closed(): tabs.pop(id)
                 elif d['jobs'].get(id, {}).get('state') in ('sent', 'dropped', 'failed'): page.close(); tabs.pop(id)
-            if not d['on']:                              # paused: he fills nothing in, but Show me still opens the page
+            if d.get('google') == 'asked':
+                if chrome: chrome.close(); pw.stop(); chrome, pw, tabs = None, None, {}
+                sign_in(); continue
+            if not d['on']:                              # paused: nothing is sent, but Show me goes to the very page where Myst is needed
                 for id, j in d['jobs'].items():
                     if not j.get('show') or j.get('state') != 'waiting' or id in tabs: continue
                     if not chrome: pw, chrome = open_chrome()
-                    try: tabs[id] = job_page(chrome, j)
-                    except Exception as e:
-                        if re.search('closed|TargetClosed', f'{type(e).__name__} {e}'): raise      # the window is gone: a new one, below
-                        change(id, show=False); print(f"Show me, {j.get('company')}: {type(e).__name__}", flush=True)
-                front(tabs)
+                    one_job(id, j, tabs, chrome, facts(), log, preview=True)
+                watch_over(tabs)
                 if chrome and not any(j.get('state') == 'waiting' for j in d['jobs'].values()): chrome.close(); pw.stop(); chrome, pw, tabs = None, None, {}
-                _wake.wait(5); _wake.clear(); continue
+                _wake.wait(1 if _seen['id'] else 5); _wake.clear(); continue
             # jobs that wait never stop the others. Only their tabs are limited, and "Show" opens a closed one again
             parked = sorted((id for id in tabs if d['jobs'].get(id, {}).get('state') == 'waiting' and id != _seen['id'] and not d['jobs'][id].get('show')), key=lambda id: (d['jobs'][id].get('needs') == 'human', d['jobs'][id].get('review') == 'shown', d['jobs'][id].get('at', '')))
             for id in parked[:max(0, len(parked) - PARKED)]: tabs.pop(id).close()
-            front(tabs)
+            watch_over(tabs)
             about = facts()
             if time.time() - read_at > 600: suite.TRACKER.work(); read_at = time.time()
             rows = sort_new(about)
             for id in too_many(load()['jobs']): change(id, state='dropped', needs='', why='Your tracker allows two applications here. He kept the two that fit you best')
             picked = next_job(load())
-            if not picked: _wake.wait(60); _wake.clear(); continue
+            if not picked: _wake.wait(1 if _seen['id'] else 60); _wake.clear(); continue
             id, job = picked
             if id not in rows and not job.get('found'): change(id, state='dropped', why='It is no longer open in the tracker'); continue
-            job = {**job, 'id': id, 'began': time.time()}
-            change(id, state='working', why='Working on it', needs='', ask=[], again=False)
             if not chrome: pw, chrome = open_chrome()
-            page = tabs.get(id)
-            if not page:
-                page = tabs[id] = job_page(chrome, job)
-            try: work_on(page, job, load()['answers'], about, mail.think, tabs)
-            except Stop as s: end = s
-            shot = ''
-            if end.state == 'sent':
-                shot = f"{re.sub(r'[^a-z0-9-]', '', id)[:100]}.png"; (HOME / 'sent').mkdir(exist_ok=True); page.screenshot(path=str(HOME / 'sent' / shot))
-                with log.open('a') as f: f.write(f"- {datetime.now():%Y-%m-%d %H:%M} Applied to {job['company']}: {job['role']}.\n")
-            change(id, state=end.state, why=end.why, needs=end.needs, ask=end.ask, shot=shot, gave=job.get('gave', {}))
+            one_job(id, job, tabs, chrome, about, log)
         except Exception as e:
             print(f'Applying: {type(e).__name__}: {str(e)[:90]!r}', flush=True)
             with _lock:
@@ -1035,6 +1247,8 @@ def start(log):
         d = load()
         for j in d['jobs'].values():                     # the server stopped in the middle: the tabs are gone, the logins are not
             if j.get('state') == 'working': j.update(state='failed' if j.get('pressed') else 'ready', again=not j.get('pressed'))
+            if j.get('state') == 'waiting' and j.get('review') != 'shown' and (j.get('needs') in ('look', 'paused') or 'password he does not know' in j.get('why', '')): j.update(state='ready', needs='')      # nothing for Myst to do there
+        if d.get('google') == 'asked': d['google'] = ''
         save(d)
     for f, a in ((run, (log,)), (curtain, ()), (coach, ()), (curious, ()), (hunting, ())): threading.Thread(target=f, args=a, daemon=True).start()
 
@@ -1043,11 +1257,20 @@ def show():
     d = load()
     pick = lambda id, j: {'id': id, **{k: j.get(k, '') for k in ('company', 'role', 'why', 'needs', 'due', 'link', 'at')}, 'ask': j.get('ask') or []}
     by = lambda s: [pick(id, j) for id, j in sorted(d['jobs'].items(), key=lambda x: (x[1].get('due') or '9', x[1].get('at', ''))) if j.get('state') == s]
-    return {'questions': open_questions(d), 'on': d['on'], 'ready': len(by('ready')), 'working': by('working'), 'waiting': by('waiting'), 'failed': by('failed'), 'dropped': by('dropped')[:80], 'letters': {'left': any(j.get('redo') for j in d['jobs'].values()) or bool(unwritten(d['jobs'])), 'show': [{'id': i, **{k: j.get(k, '') for k in ('company', 'role', 'link', 'letter')}, 'round': j.get('round', 1), 'before': next(({'score': g['score'], 'note': g['note']} for g in reversed(d.get('grades', [])) if g['id'] == i), None)} for i, j in d['jobs'].items() if j.get('to_grade')][:BATCH],
+    now = time.time(); ready = sorted((x for x in d['jobs'].items() if x[1].get('state') == 'ready'), key=lambda x: (x[1].get('due') or '9', -x[1].get('fit', 0)))
+    first = [int(g['score']) for g in d.get('grades', []) if g['round'] == 1]
+    return {'next': [pick(*x) for x in ready if x[1].get('later', 0) <= now][:4], 'resting': [{**pick(*x), 'until': x[1]['later']} for x in ready if x[1].get('later', 0) > now][:4], 'beads': first[-ROW:] if d.get('trained') else first[len(first) - min(in_a_row(d), ROW):],
+            'questions': open_questions(d), 'on': d['on'], 'google': d.get('google', ''), 'ready': len(by('ready')), 'working': by('working'), 'waiting': by('waiting'), 'failed': by('failed'), 'dropped': by('dropped')[:80], 'letters': {'left': any(j.get('redo') for j in d['jobs'].values()) or bool(unwritten(d['jobs'])), 'show': [{'id': i, **{k: j.get(k, '') for k in ('company', 'role', 'link', 'letter')}, 'round': j.get('round', 1), 'before': next(({'score': g['score'], 'note': g['note']} for g in reversed(d.get('grades', [])) if g['id'] == i), None)} for i, j in d['jobs'].items() if j.get('to_grade')][:BATCH],
                         'writing': sum(bool(j.get('redo')) for j in d['jobs'].values()), 'row': in_a_row(d), 'need': ROW, 'pass': PASS, 'trained': bool(d.get('trained')), 'grades': [{k: g[k] for k in ('company', 'score', 'note', 'round')} for g in d.get('grades', [])[-30:]]},
             'sent': [{**j, 'gave': list(d['jobs'][j['id']].get('gave', {}).items()), 'reply': d['jobs'][j['id']].get('reply', '')} for j in sorted(by('sent'), key=lambda j: j['at'], reverse=True)[:40]],
             'replies': [{**{k: r[k] for k in ('company', 'role', 'kind', 'what', 'at', 'thread')}, 'says': replies.KINDS[r['kind']]} for r in sorted(d.get('replies', []), key=lambda r: r['at'], reverse=True)][:30], 'read_only': d.get('read_only', ''),
             'basics': [{'q': q, 'a': d['answers'].get(q, a)} for q, a in BASICS], 'known': all(q in d['answers'] for q, _ in BASICS), 'looked': d['looked'], 'resume': (HOME / 'resume.pdf').exists(), 'resume_problem': resume_problem(), 'transcript': (HOME / 'transcript.pdf').exists()}
+
+
+def at(id):
+    """Where one job is, for the page that waits with Myst at a human check."""
+    j = load()['jobs'].get(id) or {}
+    return {**{k: j.get(k, '') for k in ('state', 'needs', 'why', 'company', 'role')}, 'show': bool(j.get('show')), 'seen': _seen['id'] == id}
 
 
 def paper(name, data):
@@ -1125,18 +1348,22 @@ def tell(body):
         j = d['jobs'].get(id)
         if do == 'start' and any(q not in d['answers'] for q, _ in BASICS): return {'error': 'Answer the questions below first.'}
         if do == 'start' and (bad := resume_problem()): return {'error': f'Not with this resume: {bad}.'}
-        if do in ('start', 'pause'): d['on'] = do == 'start'
+        if do in ('start', 'pause'):
+            d['on'] = do == 'start'
+            for k in d['jobs'].values():
+                if d['on'] and k.get('state') == 'waiting' and k.get('needs') == 'paused': k.update(state='ready', again=True, needs='', later=0)      # filled in while paused, so now it can go
         elif do == 'basics':
             given = body.get('answers')
             if not isinstance(given, dict) or not all(isinstance(given.get(q), str) and given[q].strip() and len(given[q]) < 1000 for q, _ in BASICS): return {'error': 'Fill in every answer.'}
             d['answers'].update({q: given[q].strip() for q, _ in BASICS}); d['on'] = True
+        elif do == 'google': d['google'] = 'asked'
         elif not j and do != 'answer': return {'gone': True}
         elif do == 'show':
             j['show'] = True; save(d); _wake.set()
-            return {'ok': True, 'say': 'His window comes up in a moment.' if d['on'] else 'The page opens in a moment. He is paused, so nothing is filled in on it.'}
+            return {'ok': True, 'say': 'The page comes up when he is at the right spot. That can take a few minutes.' + ('' if d['on'] else ' Applications are paused, so nothing is sent.')}
         elif do == 'go':                                  # Myst did the login, the check or the look
-            if j.get('review') == 'shown': j['review'] = ''      # only after he saw the filled form
-            j.update(state='ready', again=True, checked=j.get('needs') == 'human', needs='', later=0)
+            if j.get('review') == 'shown': j.update(review='', approved=j.get('approved') or 'from before')      # only after he saw the filled form
+            j.update(state='ready', again=True, needs='', later=0)
         elif do == 'answer':
             given = body.get('answers')
             if not isinstance(given, dict) or not given or not all(isinstance(q, str) and isinstance(a, str) and a.strip() and len(a) < 3000 for q, a in given.items()): return {'error': 'Fill in every answer.'}
@@ -1160,7 +1387,7 @@ def tell(body):
                 if k.get('state') == 'waiting' and k.get('needs') == 'letter' and (k.get('letter_ok') or d.get('trained')): k.update(state='ready', again=True, needs='')
             _score.set()
         elif do == 'drop': j.update(state='dropped', why='You dropped it')
-        elif do == 'back': j.update(state='ready', again=True, kept=True, tries=0, needs='', why='')
+        elif do == 'back': j.update(state='ready', again=True, kept=True, pressed=False, approved=None, tries=0, looks=0, later=0, needs='', why='')
         elif do == 'sent': j.update(state='sent', why='You sent it yourself')
         else: return {'error': 'Nothing to do.'}
         save(d)

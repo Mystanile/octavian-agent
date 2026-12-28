@@ -4,18 +4,19 @@ import { get, startChat } from './chat.js';
 import { startSide } from './side.js';
 import { startScreens } from './screens.js';
 import { startSizes } from './size.js';
+import { startStage } from './stage.js';
 
 const $ = id => document.getElementById(id);
 const note = $('note'), voice = $('voice'), micButton = $('mic'), meterBar = $('meter');
 
 let orb;
 try { orb = createOrb($('orb')); }
-catch (e) { note.textContent = 'This browser could not start 3D graphics (WebGL).'; throw e; }
+catch (e) { note.textContent = 'The 3D graphics (WebGL) did not start, so his body is missing. Quit Octavian and open it again.'; orb = { view: { x: .7, y: .2 }, setState() {}, step() {}, say() {}, place() {}, frame() {} }; }
 
 let state = 'idle', audio, stream, voiceTap, source = null;   // source: the sound that moves the orb now
 let micRequest = 0, heardAt = 0;
 // The words of the stand-in line, as gestures: [seconds, gesture]. In step 3 these come from his real reply.
-const CUES = [[0.20, 'offer'], [2.61, 'other'], [6.51, 'point'], [8.17, 'both'], [11.18, 'point']];
+const CUES = [[0.20, 'offer'], [2.61, 'other'], [4.6, 'no'], [6.51, 'point'], [8.17, 'both'], [9.8, 'small'], [11.18, 'count', 1.2, 3]];
 let nextCue = 0;
 const silent = new Float32Array(8), bandValues = new Float32Array(8);
 
@@ -124,7 +125,7 @@ requestAnimationFrame(function loop(t) {
     }
   }
   // A hand starts to move just before the word, as a person's does.
-  if (source && source === voiceTap && voice.currentTime > CUES[nextCue]?.[0] - 0.15) orb.say(CUES[nextCue++][1]);
+  if (source && source === voiceTap && voice.currentTime > CUES[nextCue]?.[0] - 0.15) orb.say(...CUES[nextCue++].slice(1));
   orb.frame(dt, level, b);
   requestAnimationFrame(loop);
 });
@@ -133,10 +134,11 @@ show('idle');
 // The page is the conversation. With ?test at the end of the address it shows the state and microphone tests instead.
 if (new URLSearchParams(location.search).has('test')) {
   $('test').hidden = false;
-  $('chat').hidden = $('form').hidden = $('more').hidden = true;
+  $('talking').hidden = $('bar').hidden = $('nav').hidden = $('tools').hidden = true; startStage(orb);
 } else {
-  startSizes();
+  startSizes(); startStage(orb);
   const chat = startChat(orb, node => { source = node && tap(node); });
+  addEventListener('he', e => { if (e.detail === 'point') { orb.setState('speaking'); orb.pose && (orb.pose.side = -1); orb.say('point', 6); } else if (e.detail === 'both') { orb.say('both', 2); setTimeout(() => orb.setState('idle'), 2600); } else orb.setState(e.detail); });
   const screens = startScreens(get, chat), refresh = startSide(get, chat, screens.seen);
   screens.onRefresh(refresh);
   chat.whenDone(text => { refresh(); if (text) screens.notice('Octavian', text); });             // he may have changed a promise, so look again after each reply

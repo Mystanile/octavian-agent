@@ -15,14 +15,14 @@ def answer(route):
     f = HERE / (path or 'index.html')
     if not f.is_file(): return route.fulfill(status=404)
     if not path: return route.fulfill(body=f.read_text().replace('{{token}}', 'x').replace('{{nonce}}', 'n'), content_type='text/html')
-    route.fulfill(body=f.read_bytes(), content_type='text/javascript' if f.suffix == '.js' else 'text/plain')
+    route.fulfill(body=f.read_bytes(), content_type={'.js': 'text/javascript', '.css': 'text/css'}.get(f.suffix, 'text/plain'))
 
 
 with sync_playwright() as p:
     old = sorted((Path.home() / 'Library/Caches/ms-playwright').glob('webkit-*/pw_run.sh'))
     b = p.webkit.launch(executable_path=str(old[-1])) if 'webkit' in sys.argv and old else p.chromium.launch(channel='chrome')
     page = b.new_context(viewport={'width': 1280, 'height': 820}).new_page(); page.route('**/*', answer)
-    page.goto(HOME + '#work'); page.wait_for_selector('#log .steps', state='attached'); page.wait_for_timeout(600)
+    page.goto(HOME + '#work'); page.wait_for_selector('#log .steps', state='attached'); page.wait_for_timeout(600); page.evaluate("import('./stage.js').then(m => m.talking(true))"); page.wait_for_timeout(700)
     step = page.locator('#log .steps details summary')
     where = lambda: round(step.bounding_box()['y'] - page.locator('#log').bounding_box()['y'])      # from the top of what you can see
     page.locator('#log .steps > summary').click(); page.wait_for_timeout(400); was = where()

@@ -1,6 +1,8 @@
 // The screens beside the orb, the search box (Command K), and notices from the Mac. Everything is shown as text, never as HTML.
 import { dayName, dueIn, isoDay } from './side.js';
 import { edge } from './size.js';
+import { talking } from './stage.js';
+import { headline, isLater, needs, putOff, startWork } from './work.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text = '', name = '') => Object.assign(document.createElement(tag), { textContent: text, className: name });
@@ -13,8 +15,8 @@ const letters = name => name.replace(/[^\p{L}\d ]/gu, '').split(' ').filter(Bool
 const item = (title, more, ...acts) => { const d = el('div', '', 'item'), t = el('p'); t.append(el('b', title)); if (more) t.append(el('small', more)); d.append(t); if (acts.length) d.append(box('acts', ...acts)); return d; };
 const minutes = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 
-export const SCREENS = [['home', 'Home'], ['today', 'Today'], ['mail', 'Mail'], ['work', 'Work'], ['notes', 'Notes'], ['desk', 'His desk'], ['chats', 'Past chats'], ['settings', 'Settings']];
-const BAR = 6, OLD = { calendar: 'today', tasks: 'today' };      // the first six are words in the bar, the others are buttons elsewhere. OLD: names from notices and bookmarks
+export const SCREENS = [['home', 'Home'], ['today', 'Today'], ['mail', 'Mail'], ['work', 'Work'], ['notes', 'Notes'], ['chats', 'Chats'], ['desk', 'His desk'], ['settings', 'Settings']];
+const BAR = 6, OLD = { calendar: 'today', tasks: 'today' };      // the first six are in the bar, the others are reached from Work, Settings and the search. OLD: names from notices and bookmarks
 
 // Events that overlap stand side by side: gives each one its lane and how many lanes there are.
 export function lanes(events) {
@@ -60,11 +62,12 @@ export function startScreens(get, chat) {
   const sure = (text, note, act) => { const b = button(text); let ready; b.onclick = () => { if (ready) return doing(b, note, act)(); ready = true; b.textContent = 'Sure?'; b.classList.add('bad'); setTimeout(() => { ready = false; b.textContent = text; b.classList.remove('bad'); }, 4000); }; return b; };
   const clean = () => { for (const f of main.querySelectorAll('[data-typed]')) delete f.dataset.typed; };
   const head = (title, ...more) => box('head', el('h1', title), ...more);
+  const jobs = startWork({ get, el, box, button, doer, item, link, say, field, go, refresh: () => refresh(), letterText: t => t.split(/\n\s*\n/).map(p => el('p', p)) });
   const slot = (...ids) => { const s = box('slot'); for (const id of ids) { const p = $(id); p.open = true; s.append(p); } return s; };
   const stay = v => v === visit;                                 // you may have gone to another screen while it loaded
 
   for (const [i, [id, name]] of SCREENS.slice(0, BAR).entries()) { const b = button(name, () => go(id)); b.dataset.to = id; b.title = `Command ${i + 1}`; b.setAttribute('aria-pressed', id === 'home'); nav.append(b); }
-  $('gear').onclick = () => go('settings'); $('past').onclick = () => go('chats');
+  $('gear').onclick = () => go(screen === 'settings' ? 'home' : 'settings'); $('past').onclick = () => go('chats');
 
   function go(to, more) {
     to = OLD[to] ?? to;
@@ -74,46 +77,56 @@ export function startScreens(get, chat) {
     go.sure = false; screen = to; visit++;
     for (const [side, all] of sides) side.append(...all);
     for (const p of document.querySelectorAll('.panel')) p.open = false;
-    $('voices').open = false; $('more').append(...['model', 'effort', 'input', 'wake', 'voices', 'new', 'past'].map($));
-    document.body.classList.toggle('docked', to !== 'home'); document.body.classList.remove('talked');
+    $('voices').open = false; $('more').append(...['model', 'effort', 'input', 'wake', 'voices'].map($));
+    document.body.dataset.screen = to; document.body.classList.remove('check'); talking(false);
     main.hidden = false;
     history.replaceState(null, '', to === 'home' ? location.pathname : `#${to}`);
-    for (const b of nav.querySelectorAll('[data-to]')) { const on = b.dataset.to === to; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    for (const b of [...nav.children, $('gear')]) { const on = b.dataset.to === to; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     main.replaceChildren(); main.scrollTop = 0;
     DRAW[to](visit, more);
     $('log').scrollTop = $('log').scrollHeight;
-    dispatchEvent(new Event('resize'));
   }
 
-  // ---- home: him, and beside him only what needs you, what he decided, and what he is doing
+  // ---- home: what needs you, your day, and below them what he decided and what he is doing
+  const HOW = ['at night', 'in the morning', 'in the afternoon', 'in the evening'];
   function home() {
-    const need = box('card'), chose = box('card'), next = box('card'), now = box('card');
-    main.append(slot('waiting'), need, chose, next, now);
+    const hero = el('div', '', 'hero'), when = el('p'), title = el('h1'), lead = el('p', '', 'lead'), need = box('need glass'), note = el('p', '', 'said'), day = box('day glass'), chose = box('card'), now = box('card'), next = box('card'); let key = '', dayKey = '';
+    hero.append(when, title, lead, need); const below = box('duo below', now, next, chose), asks = slot('waiting'); asks.classList.add('below'); main.append(hero, day, asks, below);
+    const run = n => n.do ? doer(n.label, note, async () => { const r = await get('apply', n.do); if (r.error) throw Error(r.error); refresh(); }, 'pill tall gold')
+      : button(n.label, () => n.to === 'check' ? jobs.check(n.at) : n.to === 'waiting' ? $('waiting').scrollIntoView({ behavior: 'smooth', block: 'center' }) : go(n.to, n.at), 'pill tall gold');
     home.draw = d => {
-      const s = d.suite ?? {}, a = s.apply, rows = [], see = (to, more) => button('Open', () => go(to, more)), of = n => a?.waiting.filter(j => j.needs === n) ?? [];
-      const who = l => { const names = [...new Set(l.map(j => j.company))]; return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : ''); };
-      for (const b of d.broken ?? []) rows.push(item(`Not working: ${b.name}`, b.bad, see('settings')));
-      for (const j of (d.jobs ?? []).filter(j => j.state === 'asks')) rows.push(item('He asks about a job', j.last || j.text, see('today')));
-      for (const m of (s.mail?.items ?? []).filter(m => m.kind === 'reply')) rows.push(item(`Reply to ${person(m.from)}`, m.line, see('mail', { thread: m.thread })));
-      for (const m of (s.mail?.items ?? []).filter(m => m.kind === 'do' && m.by >= isoDay(new Date()) && m.by <= isoDay(new Date(Date.now() + 2592e5)))) rows.push(item(m.line, `By ${dayName(m.by, new Date()).replace(/^(To|Yes)/, w => w.toLowerCase())}`, see('mail', { thread: m.thread })));
-      for (const p of (d.promises ?? []).filter(p => p.days <= 0)) rows.push(item(p.text, dueIn(p.days).replace(/^d/, 'D'), see('today')));
-      if (a) {
-        if (!a.known) rows.push(item('His questions about you', 'Once, before he can apply for jobs', see('work')));
-        if (a.letters.show.length) rows.push(item('Score his cover letters', `${a.letters.row} of ${a.letters.need} passed so far`, see('work')));
-        if (a.questions.length) rows.push(item('Questions for job forms', a.questions[0].q, see('work')));
-        if (of('human').length) rows.push(item('"Are you human" checks', who(of('human')), see('work')));
-        if (of('login').length) rows.push(item('Sign in once', who(of('login')), see('work')));
+      const at = new Date(), hour = at.getHours(), list = needs(d).filter(n => !isLater(n.key)), a = d.suite?.apply, today = isoDay(at), t = `${String(hour).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      when.textContent = `${at.toLocaleDateString('en-CA', { weekday: 'long' })}, ${at.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }).replace(/ ?[ap]\.?m\.?/i, '')} ${HOW[hour < 5 ? 0 : hour < 12 ? 1 : hour < 18 ? 2 : 3]}`;
+      const events = (d.calendar?.events ?? []).filter(e => e.day > today || e.day === today && (!e.from || e.to > t || e.to < e.from)), first = events.find(e => e.from), due = (d.promises ?? []).filter(p => p.days <= 0);
+      title.textContent = headline(list.length);
+      lead.textContent = [a?.working[0] ? `Octavian is applying at ${a.working[0].company}.` : list.length ? 'Everything else is done or moving.' : '', due.length ? `You promised “${due[0].text}”, ${dueIn(due[0].days)}.` : first ? `Next is ${first.title}, ${dayName(first.day, at).replace(/^(To)/, w => w.toLowerCase())} at ${first.from}.` : d.calendar?.events && !d.calendar.problems?.length ? 'Your calendar is clear.' : ''].filter(Boolean).join(' ');
+      const fresh = JSON.stringify(list);
+      if (fresh !== key && !need.querySelector(':disabled')) {
+        key = fresh; need.hidden = !list.length; const [n, ...rest] = list;
+        if (n) {
+          const later = button('Later', () => { putOff(n.key); home.draw(d); }, 'pill tall bare'); later.title = 'It comes back tomorrow';
+          const line = x => { const b = button('', () => run(x).click()); b.append(el('span', x.title), el('small', x.label)); return b; };
+          const more = box('rest', ...rest.slice(0, 1).map(line), rest.length > 1 && button(`and ${rest.length - 1} more after that`, () => { more.replaceChildren(...rest.map(line)); }, 'andmore'));
+          const what = box('what', el('i', '', 'dot'), el('h2', n.title)); need.replaceChildren(what, el('p', n.more, 'more'), box('acts', run(n), later), note, ...rest.length ? [more] : []);
+        }
       }
-      need.replaceChildren(el('h2', 'Needs you'), ...rows.length ? rows.slice(0, 7) : [el('p', 'Nothing. Go outside.', 'dim')]);
+      strip(d, at, today);
       const made = d.decided ?? []; chose.hidden = !made.length;
       chose.replaceChildren(el('h2', 'He decided for you'), ...made.slice(0, 4).map(c => item(c.what, c.why, ...c.undo ? [doer('Undo', $('note'), async () => { await get('undo', { id: c.id }); refresh(); })] : [])));
-      const at = new Date(), t = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`, today = isoDay(at);
-      const events = (d.calendar?.events ?? []).filter(e => e.day > today || e.day === today && (!e.from || e.to > t || e.to < e.from)).slice(0, 3);
-      next.replaceChildren(el('h2', 'Next'), ...events.length ? events.map(e => item(e.title, `${dayName(e.day, at)}${e.from ? ` ${e.from}` : ''}`)) : [el('p', 'Nothing in the next three days.', 'dim')]);
+      next.replaceChildren(el('h2', 'Next'), ...events.length ? events.slice(0, 4).map(e => item(e.title, `${dayName(e.day, at)}${e.from ? ` ${e.from}` : ''}`)) : [el('p', 'Nothing in the next three days.', 'dim')]);
       const busy = [...(a?.working ?? []).map(j => item(`Applying at ${j.company}`, j.role)), ...(d.jobs ?? []).filter(j => j.state === 'working').map(j => item(j.text.slice(0, 120), 'A big job')), ...(d.schedules ?? []).filter(x => x.now).map(x => item(x.name, 'By the clock'))];
       if (a?.letters.writing) busy.push(item('Rewriting a cover letter', 'With what you said about it'));
-      now.replaceChildren(el('h2', 'Doing now'), ...busy.length ? busy : [el('p', a && !a.on && !a.letters.trained ? 'Applications are paused until his letters pass.' : 'Nothing right now.', 'dim')]);
+      now.replaceChildren(el('h2', 'Doing now'), ...busy.length ? busy : [el('p', a && !a.on ? 'Nothing right now. Applications are paused.' : 'Nothing right now.', 'dim')]);
     };
+    // The day as one line, with the light where you are now
+    function strip(d, at, today) {
+      const mine = (d.calendar?.events ?? []).filter(e => e.day === today && e.from), min = at.getHours() * 60 + at.getMinutes(), k = JSON.stringify([mine, Math.floor(min / 5), d.calendar?.problems]); if (k === dayKey) return; dayKey = k;
+      const end = e => minutes(e.to) > minutes(e.from) ? minutes(e.to) : 1440, from = Math.floor(Math.min(9 * 60, min, ...mine.map(e => minutes(e.from))) / 120) * 120 + (min < 540 ? 0 : 60), to = Math.max(22 * 60, min + 60, ...mine.map(end)), x = m => `${(m - from) / (to - from) * 100}%`;
+      const hours = box('hours'), track = box('track'); for (let h = from; h <= to - 30; h += 120) { const s = el('small', `${Math.round(h / 60) % 12 || 12}`); s.style.left = x(h); if (h === from) s.style.transform = 'none'; hours.append(s); }
+      for (const e of lanes(mine.map(e => ({ e, start: Math.max(from, minutes(e.from)), end: end(e) })))) { const b = button('', () => go('today', { day: today }), e.end < min ? 'ev past' : 'ev'); b.append(el('b', e.e.title), el('small', `${e.e.from} to ${e.e.to}`)); b.title = [e.e.title, `${e.e.from} to ${e.e.to}`, e.e.place].filter(Boolean).join('\n'); Object.assign(b.style, { left: x(e.start), width: `calc(${(e.end - e.start) / (to - from) * 100}% - 4px)`, ...e.of > 1 && { height: `${64 / e.of - 2}px`, top: `${64 / e.of * e.lane}px`, borderRadius: '8px', padding: '2px 8px' } }); track.append(b); }
+      if (!mine.length) track.append(el('p', d.calendar?.events ? 'Nothing planned today.' : d.calendar?.problems?.length ? 'Your calendars could not be read just now. Octavian tries again in ten minutes.' : 'Reading your calendars', 'dim'));
+      const line = el('i', '', 'nowline'); line.style.left = x(min); track.append(line); day.replaceChildren(hours, track);
+    }
     if (last) home.draw(last);
   }
 
@@ -203,7 +216,7 @@ export function startScreens(get, chat) {
     const sorted = el('div'), left = el('div'), nobody = () => view.replaceChildren(el('p', 'Pick an email on the left.', 'empty'));
     let at = more?.thread, key = '';
     left.append(note, sorted, el('h2', 'Everything'), list); view.className = 'view'; nobody();
-    main.append(head('Mail', search, button('Write', () => { view.replaceChildren(); compose(); }, 'gold')), box('panes', left, edge('split'), view));
+    main.append(head('Mail', search, button('Write', () => { view.replaceChildren(); compose(); }, 'gold')), box('panes', left, edge(), view));
     const line = (from, text, when, thread, extra, bold) => {
       const b = button('', () => { b.classList.remove('new'); open(thread, extra); }, bold ? 'mail new' : 'mail'), t = el('div'); t.append(el('b', person(from)), el('span', text));
       b.dataset.thread = thread; b.append(el('i', letters(person(from))), t, el('small', when)); return b;
@@ -256,7 +269,7 @@ export function startScreens(get, chat) {
     let wait;
     search.oninput = () => { clearTimeout(wait); wait = setTimeout(load, 250); }; auto.onchange = () => load();
     view.className = 'view'; view.append(el('p', 'Pick a conversation on the left.', 'empty')); const left = el('div'); left.append(label, list);
-    main.append(head('Past chats', search, button('New conversation', () => $('new').click(), 'gold')), box('panes', left, edge('split'), view));
+    main.append(head('Past chats', search, button('New conversation', () => $('new').click(), 'gold')), box('panes', left, edge(), view));
     const WHERE = { api_server: 'here', discord: 'Discord', cron: 'by the clock', oneshot: 'in the background', local: 'terminal', gui: 'Hermes' };
     async function open(c) {
       view.replaceChildren(el('p', 'Opening.', 'dim')); main.scrollTop = 0;
@@ -266,7 +279,7 @@ export function startScreens(get, chat) {
       const said = el('p', '', 'said'), name = field('input', 'Its name', { value: c.title }), here = c.id.startsWith('dashboard-');
       view.replaceChildren(box('card', box('head', name, doer('Rename', said, async () => { await get(`chat/${c.id}`, { do: 'name', title: name.value }); clean(); say(said, 'Renamed.'); load(); })),
         box('letter', ...items.flatMap(m => m.tool ? [] : [box(m.you ? 'you' : 'him', ...paper(m.you ?? m.him))])),
-        box('acts', here ? doer('Go on with it', said, async () => { await get(`chat/${c.id}`, { do: 'open' }); clean(); go('home'); chat.reopen(); }, 'gold') : button('Ask him about it', () => chat.draft(`Look up our earlier conversation "${c.title}" and pick it up from there: `), 'gold'),
+        box('acts', here ? doer('Go on with it', said, async () => { await get(`chat/${c.id}`, { do: 'open' }); clean(); chat.reopen(); }, 'gold') : button('Ask him about it', () => chat.draft(`Look up our earlier conversation "${c.title}" and pick it up from there: `), 'gold'),
           button('Copy it', async () => { try { await navigator.clipboard.writeText(items.filter(m => !m.tool).map(m => m.you ? `Me: ${m.you}` : `Octavian: ${m.him}`).join('\n\n')); say(said, 'Copied.'); } catch { say(said, 'It could not be copied.', true); } }),
           sure('Delete it for good', said, async () => { await get(`chat/${c.id}`, { do: 'delete' }); clean(); view.replaceChildren(); load(); }), button('Close', () => { clean(); view.replaceChildren(); })), said));
     }
@@ -303,7 +316,7 @@ export function startScreens(get, chat) {
     quick.onkeydown = async e => { if (e.key !== 'Enter' || e.isComposing) return; try { await get('note', { capture: quick.value }); quick.value = ''; delete quick.dataset.typed; say(note, 'It is in your Inbox.'); } catch (x) { say(note, x.message, true); } };
     const add = () => { const name = field('input', 'Folder and name, like Projects/idea'), said = el('p', '', 'said'); view.replaceChildren(box('card', name, box('acts', doer('Make it', said, async () => { const file = `${name.value.trim().replace(/\.md$/, '')}.md`; await get('note', { name: file, text: `# ${file.split('/').pop().replace('.md', '')}\n` }); clean(); await load(); open(file, true); }, 'gold')), said)); name.focus(); };
     view.className = 'view'; view.append(el('p', 'Pick a note on the left.', 'empty')); const left = el('div'); left.append(el('h2', 'Newest first'), list);
-    main.append(head('Notes', search, button('New note', add, 'gold')), quick, note, box('panes', left, edge('split'), view), slot('memory'));
+    main.append(head('Notes', search, button('New note', add, 'gold')), quick, note, box('panes', left, edge(), view), slot('memory'));
     async function open(name, edit = false) {
       let n;
       try { n = await get('note', { name }); } catch (e) { return view.replaceChildren(el('p', e.message, 'bad')); }
@@ -325,44 +338,12 @@ export function startScreens(get, chat) {
     if (want && stay(v)) open(want); else if (more?.find) say(note, `There is no note called ${more.find}.`, true);
   }
 
-  // His cover letters, one at a time, for a score. What you write becomes a rule for the next ones.
-  async function grading(v, where) {
-    let shown = '', at = 0;
-    const load = async () => {
-      if (!stay(v)) return;
-      try {
-        const l = (await get('letters')).letters, key = JSON.stringify([l, at]);
-        if (stay(v) && key !== shown && !where.querySelector('[data-typed]')) { shown = key; where.replaceChildren(...l.trained ? [] : [draw(l)]); }
-      } catch { /* the next try is in ten seconds */ }
-      if (stay(v)) setTimeout(load, 10000);
-    };
-    const draw = l => {
-      const dots = box('dots', ...Array.from({ length: l.need }, (_, i) => el('i', '', i < l.row ? 'on' : ''))); dots.title = `${l.row} of ${l.need}`;
-      const top = box('head', el('h2', 'Teach him to write letters'), dots, el('small', `${l.row} of ${l.need} in a row at ${l.pass} or higher`));
-      if (!l.show.length) return box('card', top, el('p', l.left ? 'He is writing. The next letter shows up here by itself.' : 'No job is left to write a letter for. He goes on when he finds new jobs.', 'dim'));
-      at %= l.show.length;
-      const j = l.show[at], said = el('p', '', 'said'), out = el('output', 'Slide to score');
-      const score = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, value: 50 }), note = field('textarea', 'What is wrong with it? He remembers it for every letter after this one.', { rows: 2 });
-      const save = doer('Save score', said, async () => {
-        const r = await get('apply', { do: 'grade', id: j.id, score: +score.value, note: note.value }); if (r.error) throw Error(r.error);
-        for (const f of [score, note]) delete f.dataset.typed; shown = ''; await load();
-      }, 'gold');
-      save.disabled = true; score.setAttribute('aria-label', 'Score out of 100');
-      score.oninput = () => { score.dataset.typed = 1; save.disabled = false; out.textContent = `${score.value} of 100`; out.className = +score.value >= l.pass ? 'gold' : ''; };
-      const next = l.show.length > 1 && button(`${at + 1} of ${l.show.length}, next`, () => { if (where.querySelector('[data-typed]')) return say(said, 'Save this score first.', true); at++; shown = ''; where.replaceChildren(draw(l)); });
-      return box('card', top, box('who', el('b', j.company), el('span', j.role), link('See the job', j.link), next || ''),
-        j.before && el('p', `Version ${j.round}. You gave the last one ${j.before.score}${j.before.note ? `: "${j.before.note}"` : ''}`, 'dim'),
-        box('sheet', ...j.letter.split(/\n\s*\n/).map(t => el('p', t))), box('score', score, out), note, box('acts', save), said);
-    };
-    load();
-  }
-
   function work(v, more) {
-    const card = el('div'), marks = el('div'); grading(v, marks);
-    const parts = { Applications: [marks, slot('apply')], Tracker: [slot('career')], Projects: [slot('projects')], Money: [el('h2', 'Paid work'), card, slot('money')] }, bar = box('tabs');
+    const card = el('div'), apps = el('div'), draw_ = jobs.applications(apps, more); work.draw = d => draw_(d);
+    const parts = { Applications: [apps], Tracker: [slot('career')], Projects: [slot('projects')], Money: [card, slot('money')] }, bar = box('tabs');
     const turn = to => { for (const [name, l] of Object.entries(parts)) for (const x of l) x.hidden = name !== to; for (const b of bar.children) b.setAttribute('aria-pressed', b.textContent === to); work.at = to; };
-    for (const name in parts) bar.append(button(name, () => turn(name)));
-    main.append(head('Work'), bar, ...Object.values(parts).flat()); turn(more?.part ?? work.at ?? 'Applications');
+    for (const name in parts) bar.append(button(name, () => turn(name))); bar.append(button('His desk', () => go('desk')));
+    main.append(bar, ...Object.values(parts).flat()); turn(more?.part ?? (more?.open ? 'Applications' : work.at ?? 'Applications')); if (last) work.draw(last);
     const cash = c => `US$${(c / 100).toFixed(2)}`, time = m => `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`;
     const draw = p => {
       if (!stay(v)) return;
@@ -371,7 +352,7 @@ export function startScreens(get, chat) {
       known.id = 'paid-projects'; known.append(...p.projects.map(([n]) => new Option(n))); what.setAttribute('list', known.id); what.onchange = () => { const r = p.projects.find(([n]) => n === what.value); if (r) rate.value = r[1]; };
       const fields = () => ({ project: what.value, rate: rate.value, minutes: mins.value }), past = el('details');
       past.append(el('summary', `${p.work.length} times you worked`), ...p.work.map(w => { const r = el('p', `${w.day}, ${w.project}: ${time(w.minutes)} at US$${w.rate}, ${w.paid ? 'paid' : 'not paid yet'} `); r.append(act('Remove', () => ({ do: 'drop', id: w.id }))); return r; }));
-      card.replaceChildren(box('card', el('p', `This week ${time(p.week.minutes)}, ${cash(p.week.cents)}. Not paid yet: ${cash(p.unpaid)}. Since the start: ${cash(p.all)}.`),
+      card.replaceChildren(box('card', el('h2', 'Paid work'), el('p', `This week ${time(p.week.minutes)}, ${cash(p.week.cents)}. Not paid yet: ${cash(p.unpaid)}. Since the start: ${cash(p.all)}.`),
         p.running ? box('form', el('b', `${p.running.project}, since ${new Date(p.running.at * 1000).toTimeString().slice(0, 5)}`), act('Stop', () => ({ do: 'stop', minutes: mins.value }), 'gold'), mins) : box('form', what, known, rate, act('Start the timer', () => ({ do: 'start', ...fields(), minutes: 0 }), 'gold'), mins, act('Add these minutes', () => ({ do: 'add', ...fields() }))),
         box('acts', p.unpaid ? act('It was all paid', () => ({ do: 'paid' })) : '', button('Keep time free for it', () => go('today')), p.link ? link(`Open ${p.name}`, p.link) : ''), said, p.work.length ? past : '', el('small', 'He keeps the hours and tells you when they write. The tasks themselves stay yours: they pay for your own judgment.')));
     };
@@ -400,7 +381,7 @@ export function startScreens(get, chat) {
       card('Talking', row('Microphone', $('input')), row('Say his name to talk', $('wake')), loud, app ? label : ''),
       box('card', box('head', el('h2', 'Is everything connected?'), button('Check again', look)), checks), card('How much he used', used),
       card('What he may do', el('p', 'On his own: browse, run code, change files, fill in forms, edit your calendar.'), el('p', 'After your yes: spend money, delete something for good, message a person, change security.'), el('p', 'Only you: "are you human" checks and your passwords.')),
-      card('Keys', box('keys', ...[['Command K', 'search everything, or tell him something'], ['Command 1 to 8', 'the screens'], ['Command N', 'new conversation'], ['Hold Space', 'talk'], ['Up arrow', 'your last message again'], ['Escape', 'stop him, or close'], ...app ? [['Control Option Space', 'bring him up from any app']] : []].map(([k, t]) => { const p = el('p'); p.append(el('b', k), ` ${t}`); return p; })))));
+      card('Keys', box('keys', ...[['Command K', 'search everything, or tell him something'], ['Command 1 to 6', 'the screens'], ['Command N', 'new conversation'], ['Hold Space', 'talk'], ['Up arrow', 'your last message again'], ['Escape', 'stop him, or close'], ...app ? [['Control Option Space', 'bring him up from any app'], ['Control Option Return', 'let him work on your screen'], ['Escape or your mouse', 'stop or pause him while he works there']] : []].map(([k, t]) => { const p = el('p'); p.append(el('b', k), ` ${t}`); return p; })))));
     look();
     try {
       const u = await get('usage'); if (!stay(v)) return;
@@ -447,6 +428,7 @@ export function startScreens(get, chat) {
   async function search() {
     const q = ask.value.trim(), mine = ++asked, has = s => s.toLowerCase().includes(q.toLowerCase());
     const things = [...SCREENS.map(([id, name]) => ({ text: name, kind: 'screen', act: () => go(id) })), { text: 'New conversation', kind: 'do', act: () => $('new').click() }, { text: 'Add an event', kind: 'do', act: () => go('today', { add: true }) }, { text: 'Write an email', kind: 'do', act: () => go('mail', { write: true }) },
+      ...window.webkit?.messageHandlers?.tell ? [{ text: 'Work on my screen', kind: 'do', act: () => chat.hands('') }] : [],
       { text: 'Hey Octavian on or off', kind: 'do', act: () => $('wake').click() }, ...(last?.schedules ?? []).map(s => ({ text: `Do now: ${s.name}`, kind: 'do', act: async () => { try { await get(`schedule/${s.id}`, { do: 'run' }); $('note').textContent = `${s.name} started. The result also goes to Discord.`; } catch (e) { $('note').textContent = e.message; } } }))].filter(o => !q || has(o.text));
     const tell = q ? [{ text: `Ask him: ${q}`, kind: 'Octavian', act: () => chat.say(q) }, { text: `Big job: ${q}`, kind: 'background', act: async () => { try { await get('job', { text: q }); go('today'); refresh(); } catch (e) { $('note').textContent = e.message; } } }, { text: `Keep it: ${q}`, kind: 'Inbox', act: async () => { try { await get('note', { capture: q }); $('note').textContent = 'It is in your Inbox.'; } catch (e) { $('note').textContent = e.message; } } }] : [];
     at = 0; options = [...things.slice(0, q ? 5 : 20), ...tell]; show();
@@ -481,11 +463,12 @@ export function startScreens(get, chat) {
     started = true;
     if (screen === 'home') home.draw?.(d);
     if (screen === 'mail') mail.draw?.(d);
+    if (screen === 'work') work.draw?.(d);
     const key = JSON.stringify(d.schedules);
     if (screen === 'today' && today.draw && key !== today.key) { today.key = key; today.draw(); }
   }
   addEventListener('hashchange', () => go(location.hash.slice(1) || 'home'));
   go(location.hash.slice(1) || 'home');
   window.octavianGo = go;                    // the app calls this when you click a notice
-  return { seen, notice, go, onRefresh(r) { refresh = r; } };
+  return { seen, notice, go, check: jobs.check, onRefresh(r) { refresh = r; } };
 }

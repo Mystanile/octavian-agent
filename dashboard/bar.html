@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="token" content="{{token}}">
+<title>Octavian on your screen</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="bar.css">
+<form id="hand" class="glass" data-is="idle">
+  <canvas id="orb" role="img" aria-label="Octavian"></canvas>
+  <div id="words"><b id="last" role="status"></b><small id="sub"></small></div>
+  <input id="task" placeholder="What should I do on your screen?" aria-label="What should I do on your screen?" autocomplete="off" spellcheck="false">
+  <button id="talk" class="round" type="button" aria-label="Talk" title="Tap and speak"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+  <button id="on" class="pill tall gold" type="button">Go on</button>
+  <button id="stop" class="pill tall" type="button" title="Escape does the same">Stop</button>
+  <button id="shut" class="round" type="button" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+</form>
+<section id="card" class="glass" role="alertdialog" aria-labelledby="title" hidden>
+  <h2 id="title"></h2><p id="facts"></p><input id="more" aria-label="Your answer" autocomplete="off">
+  <div class="acts"><button id="yes" class="pill tall gold" type="button"></button><button id="no" class="pill tall" type="button"></button></div>
+</section>
+<script type="importmap" nonce="{{nonce}}">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="module" src="bar.js"></script>
+</html>

@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent))      # desk.py lives there
 import desk as his_desk
-import apply, herald, jobs, keeper, memory, paid, screens, side, speech, suite, watch
+import apply, control, herald, jobs, keeper, memory, paid, screens, side, speech, suite, watch
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get('OCTAVIAN_PORT', 8420))
@@ -21,8 +21,8 @@ HERMES = os.environ.get('OCTAVIAN_HERMES', 'http://127.0.0.1:8642/p/octavian')
 ENV = Path(os.environ.get('OCTAVIAN_ENV', Path.home() / '.hermes/profiles/octavian/.env'))
 STATE = Path(os.environ.get('OCTAVIAN_STATE', HERE / '.state.json'))     # which conversation, and the reply in progress
 TOKEN = secrets.token_urlsafe(32)
-TYPES = {'.js': 'text/javascript', '.m4a': 'audio/mp4'}
-FILES = {f'/{p}': HERE / p for p in ('main.js', 'chat.js', 'words.js', 'side.js', 'screens.js', 'size.js', 'voice.js', 'ear.js', 'orb.js', 'body.js', 'levels.js', 'stand-in-voice.m4a',
+TYPES = {'.js': 'text/javascript', '.m4a': 'audio/mp4', '.css': 'text/css'}
+FILES = {f'/{p}': HERE / p for p in ('main.js', 'style.css', 'stage.js', 'work.js', 'bar.js', 'bar.css', 'chat.js', 'words.js', 'side.js', 'screens.js', 'size.js', 'voice.js', 'ear.js', 'orb.js', 'body.js', 'levels.js', 'stand-in-voice.m4a',
                                      'vendor/three.module.js', 'vendor/three.core.js')}
 RUN, CALL, WRITE = r'(run_[0-9a-f]{32})', r'([\w-]{1,120})', '(memory|skills)/([0-9a-f]{4,32})'
 ALWAYS = ('You are talking with Myst in the dashboard on their Mac. They see your tool use live, so do not describe it. '
@@ -379,13 +379,20 @@ def api_decide(body, kind, item):
     return side.decide(body['choice'], kind, item)
 
 
-ROUTES = [('GET', '/api/state', api_state), ('POST', '/api/say', api_say), ('POST', '/api/new', api_new),
+hands = control.Control()
+def api_control(body):
+    try: return hands.do(body)
+    except ValueError as e: raise Problem(409, str(e)) from None
+
+
+ROUTES = [('POST', '/api/control', api_control), ('POST', '/api/control/after', lambda b: hands.after(int(b.get('seq') or 0))),
+          ('GET', '/api/state', api_state), ('POST', '/api/say', api_say), ('POST', '/api/new', api_new),
           ('GET', f'/api/run/{RUN}', lambda _, run: run_state(run)),
           ('POST', f'/api/stop/{RUN}', lambda _, run: ask('POST', f'/v1/runs/{run}/stop', {})),
           ('POST', f'/api/answer/{RUN}', api_answer), ('GET', f'/api/result/{CALL}', api_result),
           ('GET', '/api/voices', api_voices), ('POST', '/api/voice', api_voice), ('POST', '/api/hear', api_hear),
           ('POST', '/api/speak', api_speak), ('POST', '/api/sample', api_sample),
-          ('GET', '/api/side', api_side), ('POST', '/api/mail/([0-9]{1,24})', api_mail), ('POST', '/api/plan', api_plan), ('POST', '/api/apply', api_apply), ('POST', '/api/undo', lambda b: apply.undo(str(b.get('id')))), ('GET', '/api/letters', lambda _: {'letters': apply.show()['letters']}), ('GET', '/api/herald', lambda _: herald.settings()), ('POST', '/api/herald', api_herald), ('POST', '/api/desk', api_desk), ('GET', '/api/paid', lambda _: paid.show(side.now())), ('POST', '/api/paid', lambda b: paid.do(b, side.now())), ('POST', '/api/herald/try', api_herald_try), ('POST', '/api/file', api_file),
+          ('GET', '/api/side', api_side), ('POST', '/api/mail/([0-9]{1,24})', api_mail), ('POST', '/api/plan', api_plan), ('POST', '/api/apply', api_apply), ('POST', '/api/at', lambda b: apply.at(str(b.get('id')))), ('POST', '/api/undo', lambda b: apply.undo(str(b.get('id')))), ('GET', '/api/letters', lambda _: {'letters': apply.show()['letters']}), ('GET', '/api/herald', lambda _: herald.settings()), ('POST', '/api/herald', api_herald), ('POST', '/api/desk', api_desk), ('GET', '/api/paid', lambda _: paid.show(side.now())), ('POST', '/api/paid', lambda b: paid.do(b, side.now())), ('POST', '/api/herald/try', api_herald_try), ('POST', '/api/file', api_file),
           ('GET', '/api/models', api_models), ('POST', '/api/model', api_model), ('POST', '/api/memory', api_memory),
           ('POST', '/api/job', api_job), ('POST', '/api/job/([0-9a-f]{8,24})', api_job_do), ('POST', r'/api/settle/([\w-]{1,80})', api_settle),
           ('POST', '/api/chats', api_chats), ('GET', f'/api/chat/{CALL}', api_chat), ('POST', f'/api/chat/{CALL}', api_chat_do),
@@ -418,11 +425,11 @@ class Page(BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         if path.startswith('/api/'): return self.api(path)
         if self.command != 'GET': raise Problem(405, 'Not allowed.')
-        if path == '/':
+        if path in ('/', '/bar'):
             nonce = secrets.token_urlsafe(16)
-            html = (HERE / 'index.html').read_text().replace('{{token}}', TOKEN).replace('{{nonce}}', nonce)
+            html = (HERE / ('index.html' if path == '/' else 'bar.html')).read_text().replace('{{token}}', TOKEN).replace('{{nonce}}', nonce)
             # No outside code, no connections elsewhere, and no other site may show this page inside its own.
-            policy = (f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self' data:; frame-src http://127.0.0.1:6080; "
+            policy = (f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; img-src 'self' data:; frame-src http://127.0.0.1:6080; "
                       "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             return self.reply(200, html.encode(), 'text/html; charset=utf-8', **{'Content-Security-Policy': policy, 'X-Frame-Options': 'DENY'})
         if path not in FILES: raise Problem(404, 'Not found.')
@@ -433,13 +440,16 @@ class Page(BaseHTTPRequestHandler):
         body = {}
         if self.command == 'POST':
             size = int(self.headers.get('Content-Length') or 0)
-            hearing = path in ('/api/hear', '/api/attach', '/api/apply/transcript', '/api/apply/resume')           # up to a minute of sound, or a file for him
-            most = {'/api/hear': 2_100_000, '/api/say': 6_000_000, '/api/file': 6_000_000, '/api/attach': 25_000_000, '/api/apply/transcript': 10_000_000, '/api/apply/resume': 10_000_000, '/api/note': 2_000_000, '/api/write': 500_000}.get(path, 65536)
+            hearing = path in ('/api/hear', '/api/eyes', '/api/attach', '/api/apply/transcript', '/api/apply/resume')           # up to a minute of sound, or a file for him
+            most = {'/api/hear': 2_100_000, '/api/eyes': 4_000_000, '/api/say': 6_000_000, '/api/file': 6_000_000, '/api/attach': 25_000_000, '/api/apply/transcript': 10_000_000, '/api/apply/resume': 10_000_000, '/api/note': 2_000_000, '/api/write': 500_000}.get(path, 65536)
             if not 0 <= size <= most: raise Problem(413, 'That is too big.' if path == '/api/attach' else 'That message is too long.')
             body = self.rfile.read(size)
             try: body = body if hearing else json.loads(body or b'{}')
             except ValueError: raise Problem(400, 'Bad request.') from None
             if not isinstance(body, bytes if hearing else dict) or (path == '/api/hear' and size % 2): raise Problem(400, 'Bad request.')
+        if self.command == 'POST' and path == '/api/eyes':            # the live view of the one window he works in. It stays in memory, and only until the next picture
+            if body and not body.startswith(b'\xff\xd8\xff'): raise Problem(400, 'That is not a picture.')
+            hands.seen(body, int(self.headers.get('X-Window') or 0), self.headers.get('X-Moved') == '1'); return self.reply(200, {})
         if self.command == 'POST' and path in ('/api/apply/transcript', '/api/apply/resume'): return self.reply(200, apply.paper(path.rsplit('/', 1)[1], body))
         if path == '/api/attach' and self.command == 'POST': return self.reply(200, safe('The Mac', lambda: screens.keep_file(urllib.parse.unquote(self.headers.get('X-Name', 'file')), body)))
         if self.command == 'GET' and (m := re.fullmatch(f'/api/events/{RUN}', path)): return self.events(m[1])
@@ -488,5 +498,7 @@ if __name__ == '__main__':
         herald.start(worth_knowing, voice, side.now); speech.lend(voice)
         jobs.start(ask, run_state, chat_run, chosen_model, lambda: side._calendar['events'], side.now, side.LOG)
     print(f'Octavian is at http://127.0.0.1:{server.server_address[1]}', flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     try: server.serve_forever()
-    except KeyboardInterrupt: sys.exit()
+    except KeyboardInterrupt: pass
+    finally: hands.halt(); hands.driver.end()              # nothing goes on clicking without this server

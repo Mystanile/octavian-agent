@@ -5,207 +5,12 @@
 <link rel="icon" href="data:,">
 <meta name="token" content="{{token}}">
 <title>Octavian</title>
-<style nonce="{{nonce}}">
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body { margin: 0; height: 100dvh; overflow: hidden; background: #07070a; color: #b9b2a4;
-         font: 500 14px/1.4 "Avenir Next", system-ui, sans-serif; }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  footer { position: fixed; inset: auto 0 0; padding: 0 16px 22px; text-align: center; }
-  #note { min-height: 1.4em; margin: 0 auto 10px; max-width: 52ch; }
-  #meter { width: 140px; height: 2px; margin: 0 auto 14px; background: #2a2722; visibility: hidden; }
-  #meter.on { visibility: visible; }
-  #meter i { display: block; height: 100%; background: #e2b45c; transform: scaleX(0); transform-origin: left; }
-  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 4px; }
-  button { font: inherit; color: #a39c8e; background: none; border: 0; border-radius: 6px; padding: 8px 11px; cursor: pointer; }
-  button:hover { color: #f0e6d2; }
-  button:focus-visible { outline: 2px solid #e2b45c; }
-  button[aria-pressed=true] { color: #f3cf86; background: #e2b45c1c; }
-  [hidden] { display: none !important; }
-  #chat { width: min(620px, 100%); margin: 0 auto; }
-  #log { max-height: 24vh; overflow-y: auto; text-align: left; padding: 24px 6px 4px; scrollbar-width: none;
-         mask-image: linear-gradient(transparent, #000 24px); }
-  #log p { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #log .you { color: #979081; }
-  #log .him { color: #f0e6d2; font-size: 16px; }
-  #log details { margin: 0 0 6px; color: #979081; font-size: 13px; }
-  #log summary { cursor: pointer; list-style: none; }
-  #log summary::-webkit-details-marker { display: none; }
-  #log summary::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 9px 2px 0; border-radius: 50%; background: #6d6350; }
-  #log .steps > details { margin: 6px 0 0 14px; }
-  #log :is(.now, .steps:has(.now)) > summary { color: #f3cf86; }
-  #log :is(.now, .steps:has(.now)) > summary::before { background: #f3cf86; }
-  #log .failed summary::after { content: ' (did not work)'; }
-  summary:focus-visible { outline: 2px solid #e2b45c; border-radius: 4px; }
-  pre { margin: 6px 0 8px 14px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, monospace; color: #b9b2a4; }
-  #ask { text-align: left; padding: 10px 14px; margin: 6px 0; border: 1px solid #e2b45c55; border-radius: 10px; background: #0d0c0ee6; }
-  #ask p { margin: 0; color: #f0e6d2; }
-  #ask button { color: #f0e6d2; } #ask #yes { color: #f3cf86; }
-  #ask pre { margin-left: 0; max-height: 16vh; }
-  #form { width: min(620px, 100%); margin: 0 auto; display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid #3a352c; }
-  #form:focus-within { border-color: #e2b45c; }
-  textarea { flex: 1; font: inherit; font-size: 16px; color: #f0e6d2; background: none; border: 0; outline: 0; resize: none; padding: 8px 6px; field-sizing: content; max-height: 20vh; }
-  textarea::placeholder { color: #857e70; }
-  .desk iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid #3a352c; border-radius: 6px; background: #0d0c0e; }
-  .stop { color: #f3cf86; }
-  #seen { width: min(620px, 100%); margin: 0 auto 6px; display: flex; align-items: center; gap: 10px; font-size: 13px; }
-  #seen img { height: 54px; border-radius: 4px; border: 1px solid #3a352c; } #seen span { flex: 1; text-align: left; }
-  .panel textarea { width: 100%; font-size: 13px; line-height: 1.45; max-height: 26vh; border: 1px solid #3a352c; border-radius: 6px; padding: 8px; margin: 4px 0; }
-  .panel textarea:focus { border-color: #e2b45c; }
-  .panel input[type=file] { display: none; }
-  .panel label.q { display: block; margin: 0 0 10px; color: #e6dcc8; }
-  .panel label.q input, .panel label.q select { width: 100%; margin-top: 4px; font: inherit; color: #f0e6d2; background: #0d0c0e; border: 1px solid #3a352c; border-radius: 6px; padding: 6px 8px; outline: 0; }
-  .panel label.q :is(input, select):focus { border-color: #e2b45c; }
-  #more > button, #voices summary, #more select { font-size: 12px; }
-  #more select { font-family: inherit; color: #a39c8e; background: #07070a; border: 0; border-radius: 6px; padding: 8px 4px; max-width: 150px; cursor: pointer; } #more select:hover { color: #f0e6d2; } #more select:focus-visible { outline: 2px solid #e2b45c; } #more select:disabled { opacity: .5; }
-  #more { position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; margin-top: 4px; }
-  #voices summary { padding: 8px 11px; cursor: pointer; list-style: none; color: #a39c8e; }
-  #voices summary::-webkit-details-marker { display: none; }
-  #voices summary:hover { color: #f0e6d2; }
-  #list { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); width: min(430px, 94vw); padding: 10px 14px; border: 1px solid #e2b45c55; border-radius: 10px; z-index: 2; background: #0d0c0e; text-align: left; }
-  #list div { display: flex; align-items: center; gap: 4px; color: #f0e6d2; }
-  #list span { flex: 1; }
-  .panel > summary { cursor: pointer; list-style: none; padding: 7px 0; border-radius: 4px; }
-  .panel summary::-webkit-details-marker { display: none; }
-  .panel > summary b { display: block; font-size: 12px; font-weight: 500; color: #979081; }
-  .panel > summary span { display: block; color: #d6ccb8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .panel > summary:hover span, .panel[open] > summary span { color: #f3cf86; }
-  .panel.warm > summary span { color: #ff8f6b; }
-  .panel > div { max-height: 48vh; overflow-y: auto; padding: 2px 8px 10px 0; scrollbar-width: thin; scrollbar-color: #3a352c transparent; font-size: 13px; }
-  .panel h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 500; color: #979081; }
-  .panel p { margin: 0 0 9px; overflow-wrap: anywhere; }
-  .panel p > span { display: block; color: #e6dcc8; }
-  .panel small { font-size: 12px; color: #979081; }
-  .panel .over { opacity: .55; }
-  .panel .on > span { color: #f3cf86; }
-  .panel .late small, .panel .bad > span, .panel summary.bad { color: #ff8f6b; }
-  .panel details { margin: 0 0 8px; }
-  .panel details summary { cursor: pointer; list-style: none; color: #e6dcc8; }
-  .panel details summary:hover { color: #f3cf86; }
-  .panel pre { margin-left: 0; max-height: 24vh; font: 13px/1.45 "Avenir Next", system-ui, sans-serif; color: #979081; }
-  .panel ins { text-decoration: none; color: #f3cf86; }
-  .panel a { color: #f3cf86; }
-  .panel del { color: #8a6455; }
-  .panel del + ins::before { content: ' '; }
-  .acts { display: flex; gap: 2px; margin-left: -8px; }
-  .acts button { padding: 4px 8px; font-size: 12px; color: #cbb27c; }
-  .acts { align-items: baseline; } .acts a { padding: 4px 8px; font-size: 12px; color: #cbb27c; text-decoration: none; } .acts a:hover { color: #f0e6d2; }
-  .acts button:disabled { opacity: .5; }
-  #orb { cursor: pointer; touch-action: none; }
-
-  /* The screens */
-  #side { display: none; }
-  #nav { position: fixed; inset: 0 0 auto; height: 50px; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 0 22px; border-bottom: 1px solid #211e18; background: #07070a; overflow-x: auto; scrollbar-width: none; }
-  #nav > span { flex: 1; order: 5; } #nav button { font-size: 14px; padding: 7px 12px; white-space: nowrap; }
-  #nav .icon { order: 9; padding: 7px 9px; line-height: 0; } .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-  input, #main textarea { font: inherit; color: #f0e6d2; background: #0d0c0e; border: 1px solid #3a352c; border-radius: 6px; padding: 7px 10px; outline: 0; }
-  input:focus, #main textarea:focus { border-color: #e2b45c; } input::placeholder { color: #857e70; }
-  input[type=checkbox] { accent-color: #e2b45c; }
-  /* what you work with on the left, him on the right. On the home page he is on the left, and what needs you on the right */
-  body { --his: clamp(260px, var(--set-his, 350px), max(260px, 100vw - 420px)); --list: clamp(260px, var(--set-list, 360px), max(260px, 100vw - 420px)); --tall: clamp(90px, var(--set-orb, 206px), max(90px, 100dvh - 330px)); }
-  #main { position: fixed; inset: 51px var(--his) 0 0; overflow-y: auto; padding: 22px 30px 60px; scrollbar-width: thin; scrollbar-color: #3a352c transparent; font-size: 14px; }
-  #main > * { max-width: 1060px; margin-inline: auto; }
-  #orb { mask: radial-gradient(closest-side, #000 72%, transparent); }
-  footer { top: calc(56px + var(--tall)); bottom: 0; left: auto; width: var(--his); padding: 0 18px 14px; display: flex; flex-direction: column; border-left: 0; }
-  #orb { inset: 56px 0 auto auto; width: var(--his); height: var(--tall); }
-  #chat { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; } #log { max-height: none; min-height: 0; } .docked #log .him { font-size: 14px; }
-  .docked #form { flex-wrap: wrap; justify-content: flex-end; } .docked #text { flex: 1 0 100%; } #more > :is(select, #voices) { display: none; }
-  body:not(.docked) #main { left: auto; right: 0; width: var(--list); padding: 22px 24px 40px 0; }
-  body:not(.docked) #orb { inset: 58px var(--list) auto 0; width: calc(100vw - var(--list)); height: 340px; transform-origin: 50% 0; transform: scale(.68); transition: transform .7s cubic-bezier(.3, 0, .2, 1); }
-  body:not(.docked) footer { inset: 296px var(--list) 0 0; width: auto; padding: 0 28px 18px; transition: top .7s cubic-bezier(.3, 0, .2, 1); }
-  body:not(.docked) :is(#chat, #form) { max-width: 700px; width: 100%; margin-inline: auto; }
-  body:not(.docked):has(#orb:is([data-state=speaking], [data-state=listening])) #orb { transform: none; } body:not(.docked):has(#orb:is([data-state=speaking], [data-state=listening])) footer { top: 404px; }
-  /* the edges you can drag */
-  .edge { position: fixed; z-index: 3; margin: 0; border: 0; width: 9px; cursor: col-resize; touch-action: none; background: linear-gradient(#211e18, #211e18) left / 1px 100% no-repeat; }
-  .edge:hover, .edge:focus-visible, .sizing .edge:active { background: linear-gradient(#e2b45c, #e2b45c) left / 2px 100% no-repeat; outline: 0; }
-  .edge.his { inset: 51px calc(var(--his) - 9px) 0 auto; } .edge.list { inset: 51px var(--list) 0 auto; background-position: right; }
-  .edge.orb { inset: calc(52px + var(--tall)) 0 auto auto; width: calc(var(--his) - 9px); height: 9px; cursor: row-resize; background: none; } .edge.orb:is(:hover, :focus-visible), .sizing .edge.orb:active { background: linear-gradient(#e2b45c, #e2b45c) center / 100% 2px no-repeat; }
-  .edge.split { position: relative; align-self: stretch; }
-  body:not(.docked) .edge:is(.his, .orb), .docked .edge.list, body:not(.docked) #him { display: none; }
-  .sizing { cursor: col-resize; user-select: none; -webkit-user-select: none; } .sizing.across { cursor: row-resize; } .sizing :is(#orb, footer) { transition: none !important; }
-  /* he is put away. A question for you, or talking to him, still brings him up. What he has to say about the page stays readable at the bottom, and so does the button that shows that the microphone is on */
-  @media (min-width: 821px) {
-    .docked.alone:not(:has(#ask:not([hidden]), #talk[aria-pressed=true])) { --his: 0px;
-      & #orb, & .edge:is(.his, .orb), & footer > :not(#note, #more:has(#wake[aria-pressed=true])), & #more > :not(#wake) { display: none; }
-      & footer { inset: auto 0 14px; width: fit-content; margin: 0 auto; padding: 0; z-index: 3; }
-      & #note { margin: 0; padding: 8px 14px; border: 1px solid #3a352c; border-radius: 8px; background: #0d0c0e; color: #f0e6d2; } & #note:empty { display: none; }
-    }
-  }
-  @media (prefers-reduced-motion: reduce) { #orb, footer { transition: none !important; } }
-  #main h1 { margin: 0; font-size: 22px; font-weight: 500; color: #f0e6d2; flex: 1; }
-  #main h2 { margin: 22px 0 6px; font-size: 15px; font-weight: 500; color: #e6dcc8; } #main .card h2, #main .head h2 { margin: 0; flex: 1; }
-  #main .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 14px; } #main > .head:not(:first-child) { margin-top: 24px; }
-  #main input[type=search] { width: 230px; }
-  .gold { color: #f3cf86; } .bad { color: #ff8f6b !important; } .dim, .said { color: #979081; } .said:empty { display: none; }
-  #main small { color: #979081; font-size: 12px; } #main a { color: #cbb27c; }
-  #main textarea { resize: vertical; max-height: 70vh; } #main .form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 auto 14px; } #main .form input:first-child:not([type=date]) { flex: 1 1 220px; }
-  #main .card { border: 1px solid #2c2820; border-radius: 10px; background: #0d0c0e; padding: 14px 18px; margin: 0 0 14px; }
-  #main .card > input, #main .card > textarea { display: block; width: 100%; margin-bottom: 8px; } #main .card > .head { margin-bottom: 6px; } #main .card > .head input { flex: 1; }
-  #main .acts { margin-top: 8px; flex-wrap: wrap; } #main .acts button, #main .acts a { font-size: 13px; padding: 5px 9px; } #main .acts .gold { color: #f3cf86; }
-  .line { display: flex; width: 100%; gap: 14px; align-items: baseline; text-align: left; padding: 8px 10px; border-radius: 6px; }
-  .line b, .line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; } .line b { flex: 0 1 auto; min-width: 8em; max-width: 60%; color: #d6ccb8; } .line span { flex: 1; color: #979081; } .line small { white-space: nowrap; color: #979081; font-size: 12px; }
-  .line:hover, .line.at { background: #e2b45c14; } .line.new b, .line.new span { color: #f3cf86; }
-  .letter, .paper { white-space: pre-wrap; overflow-wrap: anywhere; color: #d6ccb8; line-height: 1.55; } .letter { max-height: 52vh; overflow-y: auto; margin: 8px 0; scrollbar-width: thin; scrollbar-color: #3a352c transparent; }
-  .letter p, .paper p { margin: 0 0 7px; } .letter .you { color: #979081; margin: 0 0 10px; } .letter .him { color: #f0e6d2; margin: 0 0 14px; }
-  .paper .li::before { content: '•'; margin-right: 8px; color: #857e70; } .letter .li::before { content: '•'; margin-right: 8px; color: #857e70; } .todo::before { content: '○ '; color: #e2b45c; } .done { opacity: .55; } .done::before { content: '✓ '; }
-  .paper h1, .paper h2, .paper h3, .paper h4, .letter h2, .letter h3 { margin: 16px 0 6px !important; } .paper pre, .paper code { margin: 0; font: 12px/1.5 ui-monospace, monospace; color: #cbb27c; }
-  .inline { padding: 0; color: #cbb27c; } #main .page { font: 13px/1.6 ui-monospace, monospace; max-height: none; resize: vertical; }
-  #main .card details summary { cursor: pointer; color: #cbb27c; padding: 4px 0; }
-  .check { display: block; margin: 0 auto 10px; color: #a39c8e; } .set { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 4px 0; } .set > span { width: 170px; color: #979081; }
-  .set select { font: inherit; color: #f0e6d2; background: #0d0c0e; border: 1px solid #3a352c; border-radius: 6px; padding: 6px 8px; } .set #voices { position: relative; } .set #list { bottom: auto; top: 100%; left: 0; transform: none; }
-  .checks p, .keys p { margin: 0 0 6px; display: flex; } .checks b, .keys b { flex: none; width: 190px; font-weight: 500; color: #d6ccb8; } .good { color: #979081; }
-  .bars { display: flex; align-items: flex-end; gap: 4px; height: 70px; max-width: 420px !important; margin-bottom: 8px; } .bar { flex: 1; height: 100%; display: flex; align-items: flex-end; background: #ffffff05; } .bar i { width: 100%; min-height: 1px; background: #e2b45c; }
-  /* the panels, when a screen shows them */
-  #main .panel { border: 1px solid #2c2820; border-radius: 10px; background: #0d0c0e; padding: 12px 18px; margin: 0 0 14px; }
-  #main .panel > summary { pointer-events: none; padding: 0; } #main .panel > summary b { font-size: 15px; color: #f0e6d2; } #main .panel > summary span { display: none; }
-  #main .panel > div { max-height: none; padding: 4px 0 0; font-size: 14px; } #main .panel textarea, #main .panel label.q { max-width: 700px; }
-  #main .panel h3 { margin: 16px 0 2px; font-size: 14px; color: #cbb27c; }
-  /* one kind of row everywhere: what it is, one quiet line, what you can do */
-  .item, #main .panel > div > p:has(> span) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0; padding: 9px 0; border-top: 1px solid #211e18; }
-  .item:first-child, #main h2 + .item, #main h3 + .item, #main h3 + p + .item, #main .panel > div > p:first-child { border-top: 0; }
-  .item > p, .item > div:first-child { flex: 1 1 140px; min-width: 0; margin: 0; } .item b, .item span { display: block; font-weight: 500; color: #e6dcc8; } .item > small:empty { display: none; } .item > small { flex: 1 0 100%; }
-  #main .panel > div > p > span { flex: 1 1 200px; } .item .acts { margin: 0 !important; flex-wrap: nowrap !important; }
-  #main :is(.acts button, .acts a, .head button, .item button, .form button) { border: 1px solid #4a3f28; border-radius: 6px; padding: 4px 11px; font-size: 13px; color: #cbb27c; text-decoration: none; background: none; } #main .acts { gap: 6px; margin-left: 0; }
-  #main :is(.acts button, .acts a, .head button, .item button, .form button):hover { color: #f3cf86; border-color: #e2b45c; } #main :is(.acts, .head, .form) button.gold { color: #17130a; background: #e2b45c; border-color: #e2b45c; } #main button:disabled { opacity: .45; }
-  #main :is(.acts, .head) button.bad { border-color: #ff8f6b; }
-  .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; align-items: start; } .duo > .card { margin: 0; } .duo.wide2 { grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); } .duo .set > span:first-child { flex: 1 1 auto; } .duo button { white-space: nowrap; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 16px !important; } .tabs button { font-size: 14px; padding: 6px 12px; }
-  /* a list, and beside it the one you opened */
-  #main { container-type: inline-size; } #main > .panes { max-width: none; display: grid; grid-template-columns: clamp(240px, var(--set-split, 39%), 100% - 330px) 9px minmax(0, 1fr); gap: 7px; align-items: start; } .panes > .view { position: sticky; top: 0; } .panes .view .card { margin: 0; } .panes .letter { max-height: calc(100vh - 330px); } .panes .view:has(.draft) .letter { max-height: 34vh; }
-  .panes h2:first-child { margin-top: 0 !important; } #main .panes > div:not(.view) h2 { font-size: 13px; color: #979081; margin: 20px 0 2px; }
-  .mail { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; padding: 10px 8px; border-radius: 0; border-top: 1px solid #211e18; } h2 + .mail { border-top: 0; } .mail:hover, .mail.at { background: #e2b45c14; }
-  .mail i { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; background: #221d13; color: #cbb27c; } .mail div { flex: 1; min-width: 0; } .mail :is(b, span) { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mail b { color: #e6dcc8; } .mail span { font-size: 13px; color: #979081; } .mail small { flex: none; } .mail.new b { color: #f3cf86; }
-  .draft { border-top: 1px solid #2c2820; margin-top: 14px; padding-top: 12px; } .draft textarea { display: block; width: 100%; margin: 6px 0 10px; line-height: 1.5; }
-  .empty { padding: 60px 20px; text-align: center; color: #857e70; }
-  /* his letters */
-  .dots { display: flex; gap: 6px; } .dots i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #857e70; } .dots .on { background: #f3cf86; border-color: #f3cf86; }
-  .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 4px 0 10px; } .who b { font-weight: 500; font-size: 16px; color: #f0e6d2; } .who span { flex: 1; color: #979081; } .who button { font-size: 13px; padding: 4px 9px; }
-  .sheet { max-width: 720px; padding: 22px 26px; margin-bottom: 14px; background: #14120f; border-radius: 6px; color: #e6dcc8; font-size: 15px; line-height: 1.6; white-space: pre-line; } .sheet p { margin: 0 0 12px; } .sheet p:last-child { margin: 0; }
-  .score { display: flex; align-items: center; gap: 14px; max-width: 720px; margin-bottom: 10px; } .score input { flex: 1; accent-color: #e2b45c; padding: 0; border: 0; background: none; } .score output { width: 9em; text-align: right; color: #979081; } .score .gold { color: #f3cf86; } #main .card > textarea { max-width: 720px; }
-  /* the week */
-  .days, .grid { display: grid; grid-template-columns: 44px repeat(7, 1fr); } .day { padding: 4px; min-width: 0; } .day b { font-weight: 500; color: #979081; } .day.now b { color: #f3cf86; }
-  .grid { height: max(620px, calc(100vh - 210px)); } .hours { display: flex; flex-direction: column; } .hours span { flex: 1; font-size: 11px; color: #857e70; } .col { position: relative; border-left: 1px solid #211e18; } .col i { position: absolute; left: 0; right: 0; height: 1px; background: #ff8f6b; }
-  .event { display: block; width: 100%; text-align: left; font-size: 12px; line-height: 1.3; padding: 3px 6px; margin: 2px 0; color: #f0e6d2; background: #2a2416; border-left: 2px solid #e2b45c; border-radius: 3px; overflow: hidden; } .event small { display: block; } .col .event { position: absolute; margin: 0; border-bottom: 1px solid #07070a; } .promise { border-color: #ff8f6b; background: #2a1812; }
-  /* him beside your work */
-  #main .wide { display: block; width: 100%; margin-bottom: 14px; } .set > button, .set #voices summary { border: 1px solid #3a352c; border-radius: 6px; font-size: 13px !important; } #main > .check { margin-top: 12px; }
-  #log p { position: relative; } #log a { color: #f3cf86; } .copy { position: absolute; right: 0; top: -2px; padding: 2px 8px; font-size: 12px; background: #07070a; opacity: 0; } p:hover > .copy, .copy:focus-visible { opacity: 1; }
-  #files { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-bottom: 4px; } #files button { font-size: 12px; background: #e2b45c1c; color: #f3cf86; padding: 4px 9px; }
-  .drop::after { content: 'Drop it, and he gets it with your next message'; position: fixed; inset: 12px; z-index: 9; display: grid; place-items: center; border: 1px dashed #e2b45c; border-radius: 14px; background: #07070ad9; color: #f3cf86; font-size: 18px; }
-  #palette { width: min(640px, 94vw); padding: 10px; color: inherit; background: #0d0c0e; border: 1px solid #e2b45c55; border-radius: 12px; margin-top: 14vh; } #palette::backdrop { background: #07070a99; } #query { width: 100%; font-size: 17px; border: 0; background: none; } #found { max-height: 50vh; overflow-y: auto; scrollbar-width: none; }
-  @media (max-width: 1150px) { body { --his: clamp(260px, var(--set-his, 300px), max(260px, 100vw - 420px)); --list: clamp(260px, var(--set-list, 310px), max(260px, 100vw - 420px)); } #main { padding: 18px 20px 40px; } }
-  @container (max-width: 740px) { #main > .panes { grid-template-columns: minmax(0, 1fr); gap: 22px; } .edge.split { display: none; } .panes > .view:empty, .panes > .view:has(.empty) { display: none; } .panes > .view { position: static; order: -1; } }
-  @media (max-width: 820px) {
-    .edge:not(.split), #him { display: none !important; }
-    #nav { padding: 0 8px; } #nav button { padding: 7px 8px; font-size: 13px; }
-    .docked #main { inset: 51px 0 112px; } .docked #orb { display: none; } .docked footer { inset: auto 0 0; width: auto; background: #07070a; padding: 6px 14px 12px; z-index: 3; } .docked #more, .docked:not(.talked) #log { display: none; } .docked #log { max-height: 34vh; } .docked #note { margin-bottom: 2px; }
-    body { --list: 0px; } body:not(.docked) #main { display: none; } body:not(.docked) footer { padding: 0 14px 12px; }
-    .line { flex-wrap: wrap; gap: 0 10px; } .line b { max-width: 100%; flex: 1 1 auto; } .line span { flex: 1 1 100%; order: 3; } .set > span { width: 120px; } .checks b, .keys b { width: 150px; }
-  }
-</style>
-<canvas id="orb" role="img" aria-label="Octavian: a dark orb with gold light, with eight tentacles of gold and silver light"></canvas>
+<link rel="stylesheet" href="style.css">
+<canvas id="orb" role="img" aria-label="Octavian: a small dark heart with eight veils of gold light"></canvas>
+<div class="shade home"></div><div class="shade work"></div><div class="shade talks"></div>
 <div id="side" hidden>
   <aside class="side l" aria-label="Your day">
-    <details class="panel" id="today"><summary><b>Today</b><span></span></summary><div></div></details>
+    <details class="panel" id="today"><summary><b>Coming up</b><span></span></summary><div></div></details>
     <details class="panel" id="promises"><summary><b>Promises</b><span></span></summary><div></div></details>
     <details class="panel" id="school" hidden><summary><b>School</b><span></span></summary><div></div></details>
     <details class="panel" id="career"><summary><b>Career</b><span></span></summary><div></div></details>
@@ -214,45 +19,48 @@
   <aside class="side r" aria-label="What Octavian is up to">
     <details class="panel" id="waiting" hidden><summary><b>Yes or no</b><span></span></summary><div></div></details>
     <details class="panel" id="jobs"><summary><b>Jobs</b><span></span></summary><div></div></details>
-    <details class="panel" id="apply"><summary><b>Applications</b><span></span></summary><div></div></details>
     <details class="panel" id="projects"><summary><b>Projects</b><span></span></summary><div></div></details>
     <details class="panel" id="memory"><summary><b>Memory</b><span></span></summary><div></div></details>
     <details class="panel" id="recent"><summary><b>Lately</b><span></span></summary><div></div></details>
   </aside>
 </div>
-<nav id="nav" aria-label="Screens"><span></span>
-  <button id="search" class="icon" type="button" title="Search (Command K)" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
-  <button id="him" class="icon" type="button" aria-pressed="true" title="Hide Octavian" aria-label="Hide Octavian"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/></svg></button>
-  <button id="gear" class="icon" type="button" data-to="settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
-</nav>
 <main id="main" hidden></main>
-<footer>
-  <div id="chat">
-    <div id="log" role="log" aria-label="Conversation" tabindex="0"></div>
-    <div id="ask" role="alertdialog" aria-labelledby="what" hidden>
-      <p id="what"></p>
-      <pre id="command"></pre>
-      <button id="yes">Yes, once</button> <button id="no">No</button>
-    </div>
+<div class="fade top"></div><div class="fade"></div>
+<nav id="nav" class="glass" aria-label="Screens"></nav>
+<div id="tools">
+  <button id="search" class="round glass" type="button" title="Search (Command K)" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+  <button id="gear" class="round glass" type="button" data-to="settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button>
+</div>
+<button id="wakes" class="glass" type="button" hidden title="The microphone is on, and only this Mac listens. Click to switch it off."><i class="dot"></i>Listening for his name</button>
+<section id="talking" aria-label="Conversation">
+  <div id="talktools"><button id="new" class="pill bare" type="button">New conversation</button><button id="past" class="pill bare" type="button">Past chats</button><button id="close" class="pill bare" type="button">Close</button></div>
+  <div id="log" role="log" aria-label="Conversation" tabindex="0"></div>
+  <div id="ask" class="glass" role="alertdialog" aria-labelledby="what" hidden>
+    <p id="what"></p>
+    <pre id="command"></pre>
+    <button id="yes" class="gold">Yes, once</button><button id="no">No</button>
   </div>
+</section>
+<section id="check" aria-live="polite"><h1></h1><p></p><div class="acts"></div></section>
+<footer id="bar">
   <p id="note" role="status"></p>
   <div id="seen" hidden><img id="shot" alt="Your screen, as he will see it"><span>He sees this with your next message.</span><button id="unsee" type="button">Remove</button></div>
   <div id="files" hidden></div>
-  <form id="form">
-    <textarea id="text" rows="1" placeholder="Type, or hold Space to talk" aria-label="Message to Octavian"></textarea>
-    <button id="look" type="button" aria-pressed="false" hidden title="He sees your screen once, with your next message. Octavian's own window is left out.">Look</button>
-    <button id="attach" type="button" title="Give him a file. You can also drop or paste one.">File</button><input id="pick" type="file" multiple hidden>
-    <button id="talk" type="button" aria-pressed="false" title="Hold and speak, or tap and speak. Space and the orb do the same.">Talk</button>
-    <button id="send">Send</button>
+  <form id="form" class="glass">
+    <button id="attach" class="round small" type="button" title="Give him a file. You can also drop or paste one." aria-label="Add a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="pick" type="file" multiple hidden>
+    <button id="look" class="round small" type="button" aria-pressed="false" hidden title="He sees your screen once, with your next message. Octavian's own window is left out." aria-label="Show him my screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="12" rx="2.5"/><path d="M9 20.5h6"/></svg></button>
+    <textarea id="text" rows="1" placeholder="Ask for anything, or hold Space to talk" aria-label="Message to Octavian"></textarea>
+    <button id="talk" class="round" type="button" aria-pressed="false" title="Hold and speak, or tap and speak. Space and his body do the same." aria-label="Talk"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+    <button id="send" class="round full" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M12 19V5M6 11l6-6 6 6"/><rect class="halt" x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
   </form>
-  <div id="more">
-    <select id="model" aria-label="His model" title="Which AI model he thinks with"></select>
-    <select id="effort" aria-label="How long he thinks"><option value="">Normal thinking</option><option value="low">Quick</option><option value="medium">Medium</option><option value="high">Careful</option></select>
-    <select id="input" aria-label="Microphone" title="Which microphone he listens to"></select>
-    <button id="wake" type="button" aria-pressed="false" title="Say his name to start talking. The microphone stays on until you switch this off, and only this Mac listens for his name.">Hey Octavian</button>
-    <details id="voices"><summary>His voice</summary><div id="list"></div></details>
-    <button id="new">New conversation</button> <button id="past" type="button">Past chats</button>
-  </div>
+</footer>
+<div id="more" hidden>
+  <select id="model" aria-label="His model" title="Which AI model he thinks with"></select>
+  <select id="effort" aria-label="How long he thinks"><option value="">Normal thinking</option><option value="low">Quick</option><option value="medium">Medium</option><option value="high">Careful</option></select>
+  <select id="input" aria-label="Microphone" title="Which microphone he listens to"></select>
+  <button id="wake" type="button" aria-pressed="false" title="Say his name to start talking. The microphone stays on until you switch this off, and only this Mac listens for his name.">Hey Octavian</button>
+  <details id="voices"><summary>His voice</summary><div id="list"></div></details>
+</div>
   <div id="test" hidden>
   <div id="meter"><i></i></div>
   <div class="row" id="states">
@@ -268,7 +76,7 @@
     <button id="step" hidden>Send one step</button>
   </div>
   </div>
-</footer>
+<div class="grain"></div>
 <dialog id="palette" aria-label="Search"><input id="query" placeholder="Go to, find, or tell him something" aria-label="Go to, find, or tell him something" autocomplete="off" spellcheck="false"><div id="found"></div></dialog>
 <audio id="voice" src="stand-in-voice.m4a" preload="auto"></audio>
 <script type="importmap" nonce="{{nonce}}">{ "imports": { "three": "./vendor/three.module.js" } }</script>

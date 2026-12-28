@@ -15,7 +15,7 @@ assert 'error' in apply.tell({'do': 'start'}) and 'error' in apply.tell({'do': '
 assert apply.tell({'do': 'answer', 'id': 'a', 'answers': {'Exact date?': 'May 2030'}}) == {'ok': True} and apply.show()['ready'] == 2, 'one answer frees both'
 assert apply.tell({'do': 'basics', 'answers': {q: 'x' for q, _ in apply.BASICS}}) == {'ok': True} and apply.show()['on'] and (apply.HOME / 'jobs.json').stat().st_mode & 0o77 == 0
 
-# The worker from start to end: one is sent, one waits for a login, and after the login he goes on by himself
+# The worker from start to end: one is sent, one can not log in and is tried again later
 import time
 got.clear()
 row = lambda path: {'company': path, 'role': 'Firmware', 'link': base + path, 'due': '', 'fit': 5}
@@ -31,14 +31,15 @@ def until(ok):
     end = time.time() + 40
     while time.time() < end and not ok(apply.load()['jobs']): time.sleep(.3)
     assert ok(apply.load()['jobs']), apply.load()['jobs']
-until(lambda j: j['one']['state'] == 'sent' and j['two'].get('needs') == 'login' and j['gone']['state'] == 'dropped')
+until(lambda j: j['one']['state'] == 'sent' and j['two'].get('looks') == 1 and j['gone']['state'] == 'dropped')
 assert len(got) == 1 and 'Applied to /: Firmware' in (tmp / 'log.md').read_text() and list((apply.HOME / 'sent').glob('*.png'))
 login = Site.do_GET; Site.do_GET = lambda self: self.page(FORM)          # Myst logged in, in his window
 apply.tell({'do': 'show', 'id': 'nobody'}); d = apply.load(); d['jobs']['two']['state'] = 'waiting'; apply.save(d); apply.tell({'do': 'drop', 'id': 'two'}); time.sleep(1); apply.tell({'do': 'back', 'id': 'two'})
 until(lambda j: j['two']['state'] == 'sent'); time.sleep(6); assert len(got) == 2, 'each one is sent once'
 apply.tell({'do': 'pause'})
-# Show me works while he is paused: the page opens, nothing is filled in or sent, and the job keeps waiting
-d = apply.load(); d['jobs']['two'].update(state='waiting', needs='human', show=False); apply.save(d); time.sleep(1)
-assert 'paused' in apply.tell({'do': 'show', 'id': 'two'})['say']
-until(lambda j: j['two']['show'] is False); assert apply._seen['id'] == 'two' and apply.load()['jobs']['two']['state'] == 'waiting' and len(got) == 2
+
+# What Myst can do nothing about, he tries again by himself, and gives up after three times. A form that is ready for a look stays
+assert apply.by_himself('two', apply.Stop('waiting', 'x', 'look')).state == 'failed', 'he pressed send already, so never again by himself'; apply.change('two', pressed=False)
+for n, state in enumerate(('ready', 'ready', 'failed')): s_ = apply.by_himself('two', apply.Stop('waiting', 'No control', 'look')); assert s_.state == state and apply.load()['jobs']['two']['looks'] == n + 1
+apply.change('two', review='shown'); assert apply.by_himself('two', apply.Stop('waiting', 'x', 'look')).needs == 'look' and apply.by_himself('two', apply.Stop('waiting', 'x', 'human')).needs == 'human'
 print('apply run ok')
