@@ -55,7 +55,7 @@ final class Glass {
     let v = NSView(); v.wantsLayer = true; panel.contentView = v
     let shape = CAShapeLayer(), p = CGMutablePath(); p.addLines(between: [CGPoint(x: 0, y: 0), CGPoint(x: 26, y: -13), CGPoint(x: 14, y: -17), CGPoint(x: 8, y: -28)]); p.closeSubpath()
     shape.path = p; shape.fillColor = CGColor(red: 1, green: 0.86, blue: 0.58, alpha: 1); shape.strokeColor = CGColor(red: 0.09, green: 0.07, blue: 0.03, alpha: 1); shape.lineWidth = 2; shape.lineJoin = .round
-    shape.shadowColor = gold; shape.shadowRadius = 12; shape.shadowOpacity = 0.9; shape.shadowOffset = .zero; arrow.addSublayer(shape); arrow.opacity = 0
+    shape.shadowColor = gold; shape.shadowRadius = 12; shape.shadowOpacity = 0.9; shape.shadowOffset = .zero; shape.shadowPath = p; arrow.addSublayer(shape); arrow.opacity = 0
     ring.fillColor = nil; ring.strokeColor = gold; ring.lineWidth = 5; ring.lineCap = .round; ring.shadowColor = gold; ring.shadowRadius = 10; ring.shadowOpacity = 0.7; ring.shadowOffset = .zero; ring.opacity = 0
     tag.backgroundColor = CGColor(red: 0.10, green: 0.08, blue: 0.05, alpha: 0.96); tag.cornerRadius = 16; tag.borderWidth = 1; tag.borderColor = CGColor(red: 1, green: 0.85, blue: 0.58, alpha: 0.4); tag.opacity = 0; said.fontSize = 15; said.font = NSFont.systemFont(ofSize: 15, weight: .medium); said.foregroundColor = CGColor(red: 0.96, green: 0.93, blue: 0.87, alpha: 1); said.contentsScale = 2; tag.addSublayer(said)
     for l in [ring, tag, arrow] { v.layer?.addSublayer(l) }
@@ -94,6 +94,7 @@ final class BarPanel: NSPanel { override var canBecomeKey: Bool { true } }      
 
 @MainActor final class Hands {
   private let web: WKWebView, panel: BarPanel, glass = Glass(), eyes = Eyes(); private var watch: Any?, stopKey: EventHotKeyRef?, far = 0.0, since = 0.0
+  var aside: () -> Void = {}
   init(_ settings: WKWebViewConfiguration, _ boss: WKUIDelegate & WKNavigationDelegate) {
     web = WKWebView(frame: .zero, configuration: settings); web.uiDelegate = boss; web.navigationDelegate = boss; web.setValue(false, forKey: "drawsBackground"); web.underPageBackgroundColor = .clear
     panel = BarPanel(contentRect: NSRect(x: 0, y: 0, width: 680, height: 144), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -131,7 +132,7 @@ final class BarPanel: NSPanel { override var canBecomeKey: Bool { true } }      
     if let w = watch { NSEvent.removeMonitor(w); watch = nil }
     if let k = stopKey { UnregisterEventHotKey(k); stopKey = nil }
     guard on else { glass.away(); eyes.watch(0, ""); return }
-    if !panel.isVisible { place() }; panel.orderFrontRegardless()
+    aside(); if !panel.isVisible { place() }; panel.orderFrontRegardless()
     RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x4F435456, id: 3), GetApplicationEventTarget(), 0, &stopKey)
     watch = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged]) { [weak self] e in
       guard let self, e.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == 0 else { return }        // only a real hand: what the driver sends has its number on it

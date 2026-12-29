@@ -88,7 +88,7 @@ export function createOrb(canvas, { thin = false, clear = 0x07070a, alpha = fals
     place(x, y, z, now) { Object.assign(goal, { x, y, z }); if (now || reduced.matches) Object.assign(view, goal); },
     frame(dt, level, bands) {
       const calm = reduced.matches ? .12 : 1;
-      if ((rest += dt) < 1 / 31 && pose.name === 'idle' && !level && Object.keys(goal).every(k => Math.abs(goal[k] - view[k]) < .001)) return;      // at rest, half as many pictures: that saves the battery
+      if ((rest += dt) < 1 / (document.hasFocus() ? 31 : 21) && (pose.name === 'idle' || !document.hasFocus()) && !level && Object.keys(goal).every(k => Math.abs(goal[k] - view[k]) < .001)) return;      // at rest half as many pictures, and fewer still while you are in another app: that leaves the graphics to what you do
       dt = Math.min(rest, .05); rest = 0;
       for (const k in goal) { speed[k] += ((goal[k] - view[k]) * 42 - speed[k] * 13) * dt; view[k] += speed[k] * dt; }
       u.uT.value += dt * calm; u.uV.value = level * calm; u.uGlow.value += (GLOW[pose.name] - u.uGlow.value) * (1 - Math.exp(-dt * 3)); u.uHeat.value += ((pose.name === 'callout' ? 1 : 0) - u.uHeat.value) * (1 - Math.exp(-dt * 4)); u.uB.value.set(bands);

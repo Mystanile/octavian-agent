@@ -43,7 +43,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
     NSApp.activate()
     web.load(URLRequest(url: home))
     UNUserNotificationCenter.current().delegate = self
-    hands = Hands(settings, self)
+    hands = Hands(settings, self); hands.aside = { [weak self] in self?.window.orderBack(nil); NSApp.deactivate() }      // when he starts, this window goes behind the others, so you see what he does
     corner(); shortcut()
   }
 

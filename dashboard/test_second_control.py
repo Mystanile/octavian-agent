@@ -105,8 +105,9 @@ def login(tool, **args):
     return {}
 c = control.Control(login)
 c.field, c.typed = {}, set()
-c.act({}, control.command('type 1 "sam@example.test"'),window,[email])
+try: c.act({}, control.command('type 1 "sam@example.test"'),window,[email])
+except RuntimeError: pass       # the form went on by itself, so he looks again
 try: c.act({}, control.command('type "sample"'),window,[password])
 except control.No: pass
-check('unfocused secure-only page',typed,[])
+check('unfocused secure-only page','sample' in typed,False)       # the email address before it is fine
 assert not wrong,wrong

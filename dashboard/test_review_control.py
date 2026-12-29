@@ -24,7 +24,7 @@ def play(items, lines, interrupt=None, **changes):
             if c.answer and interrupt: c.do({'do': interrupt})
             if c.answer and live[0]['label'] == '$10':
                 live[0] = dict(live[0], label='$100')
-            return {'elements': live.copy()}
+            return {'elements': [dict(e) for e in live]}      # new ones each time, as from the real driver
         if tool == 'press_key' and args['key'] == 'tab':
             live[:] = [dict(e, focused=i == 1) for i, e in enumerate(live)]
         if tool == 'type_text' and 'element_token' not in args:
